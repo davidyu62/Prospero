@@ -64,3 +64,23 @@ GET {{baseUrl}}/api/indicators/breakeven-inflation
 
 ### 기대 인플레이션 - 특정 날짜
 GET {{baseUrl}}/api/indicators/breakeven-inflation?date=20260502
+
+###
+
+### 경제지표 뉴스 - 오늘
+GET {{baseUrl}}/api/news/macro
+
+###
+
+### 경제지표 뉴스 - 특정 날짜
+GET {{baseUrl}}/api/news/macro?date=20260503
+
+###
+
+### 크립토 뉴스 - 오늘
+GET {{baseUrl}}/api/news/crypto
+
+###
+
+### 크립토 뉴스 - 특정 날짜
+GET {{baseUrl}}/api/news/crypto?date=20260503

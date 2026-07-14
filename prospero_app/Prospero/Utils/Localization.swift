@@ -45,6 +45,7 @@ class Localization {
             switch key {
             case "Crypto Dashboard": return "암호화폐 대시보드"
             case "Macro Dashboard": return "거시경제 대시보드"
+            case "News": return "뉴스"
             case "AI": return "AI"
             case "AI Analysis": return "AI Insight"
             case "AI Analysis Description": return "Crypto와 Macro 데이터를 분석하여 투자 점수를 제공합니다."

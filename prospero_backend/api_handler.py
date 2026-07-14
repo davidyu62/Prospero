@@ -14,6 +14,8 @@ from dynamodb_reader import (
     get_crypto_data_range,
     get_macro_data_range,
     get_macro_data_monthly,
+    get_news_by_date,
+    get_latest_news,
 )
 
 
@@ -65,6 +67,10 @@ def lambda_handler(event, context):
             return _handle_macro_by_date(date)
         if "/api/ai-analysis/date" in path:
             return _handle_ai_analysis_date(date)
+        if "/api/news/crypto" in path:
+            return _handle_news("crypto", date)
+        if "/api/news/macro" in path:
+            return _handle_news("macro", date)
 
         return _response(404, {"error": "Not Found"})
 
@@ -250,6 +256,27 @@ def _handle_macro_range(date: str, days_param, months_param=None):
         return _response(404, {"error": "해당 기간의 거시경제 데이터가 없습니다."})
 
     return _response(200, data_range)
+
+
+def _handle_news(category: str, date: str):
+    """
+    뉴스 조회. category: "crypto" | "macro".
+    - date 지정 시: 해당 날짜(yyyyMMdd) 뉴스.
+    - date 미지정 시: 가장 최근 저장일의 뉴스(기존 today 관례).
+    응답 계약: 항상 {"news": [...], "count": N} (데이터 없으면 news=[], count=0).
+    """
+    if date:
+        if len(date) != 8:
+            return _response(400, {"error": "날짜 형식이 올바르지 않습니다. yyyyMMdd 형식으로 입력해주세요."})
+        news = get_news_by_date(category, date)
+    else:
+        latest = get_latest_news(category)
+        news = latest["news"] if latest else None
+
+    if not news:
+        return _response(200, {"news": [], "count": 0})
+
+    return _response(200, {"news": news, "count": len(news)})
 
 
 def _macro_to_item(date: str, data: dict | None) -> dict | None:

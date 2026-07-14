@@ -17,3 +17,7 @@ logging:
 fred:
   api:
     key: ${FRED_API_KEY:}
+
+newsapi:
+  api:
+    key: ${NEWSAPI_API_KEY:}

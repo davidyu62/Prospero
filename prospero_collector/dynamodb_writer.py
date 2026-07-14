@@ -18,6 +18,11 @@ def get_table_names() -> tuple[str, str]:
     return crypto, macro
 
 
+def get_news_table_name() -> str:
+    """환경변수에서 뉴스 테이블 이름 조회"""
+    return os.environ.get("DYNAMODB_NEWS_TABLE", "TB_NEWS_DATA")
+
+
 def save_crypto_data(date: str, crypto_data: dict) -> bool:
     """TB_CRYPTO_DATA에 저장"""
     crypto_table, _ = get_table_names()
@@ -32,12 +37,29 @@ def save_macro_data(date: str, macro_data: dict) -> bool:
     return _put_item(macro_table, item)
 
 
-def save_data(date: str, crypto_data: Optional[dict], macro_data: Optional[dict]) -> dict:
+def save_news_data(date: str, category: str, items: list) -> bool:
     """
-    크립토/매크로 데이터를 DynamoDB에 저장
-    Returns: {crypto_saved: bool, macro_saved: bool}
+    TB_NEWS_DATA에 뉴스 데이터 저장
+    PK=category("crypto"|"macro"), SK=date(yyyyMMdd), 속성 items=[뉴스 배열]
     """
-    result = {"crypto_saved": False, "macro_saved": False}
+    news_table = get_news_table_name()
+    item = _build_news_item(date, category, items)
+    return _put_item(news_table, item)
+
+
+def save_data(date: str, crypto_data: Optional[dict], macro_data: Optional[dict],
+              news_data: Optional[dict] = None) -> dict:
+    """
+    크립토/매크로/뉴스 데이터를 DynamoDB에 저장
+    news_data: {"crypto": [...] 또는 None, "macro": [...] 또는 None} (선택)
+    Returns: {crypto_saved, macro_saved, crypto_news_saved, macro_news_saved}
+    """
+    result = {
+        "crypto_saved": False,
+        "macro_saved": False,
+        "crypto_news_saved": False,
+        "macro_news_saved": False,
+    }
 
     if crypto_data:
         result["crypto_saved"] = save_crypto_data(date, crypto_data)
@@ -48,6 +70,19 @@ def save_data(date: str, crypto_data: Optional[dict], macro_data: Optional[dict]
         result["macro_saved"] = save_macro_data(date, macro_data)
     else:
         print("[INFO] 매크로 데이터가 없어 저장하지 않습니다.")
+
+    if news_data:
+        crypto_news = news_data.get("crypto")
+        if crypto_news:
+            result["crypto_news_saved"] = save_news_data(date, "crypto", crypto_news)
+        else:
+            print("[INFO] 크립토 뉴스가 없어 저장하지 않습니다.")
+
+        macro_news = news_data.get("macro")
+        if macro_news:
+            result["macro_news_saved"] = save_news_data(date, "macro", macro_news)
+        else:
+            print("[INFO] 매크로 뉴스가 없어 저장하지 않습니다.")
 
     return result
 
@@ -98,6 +133,36 @@ def _build_macro_item(date: str, data: dict) -> dict:
             item[key] = {"N": _decimal_to_dynamo(value)}
 
     return item
+
+
+def _build_news_item(date: str, category: str, items: list) -> dict:
+    """
+    뉴스 데이터를 DynamoDB 아이템으로 변환.
+    PK=category, SK=date, items=[뉴스 배열](List of Map).
+    각 뉴스 필드는 문자열(S)로 저장, 값이 None이면 NULL 타입으로 저장.
+    """
+    news_list = []
+    for news in items:
+        news_map = {}
+        for key in ("uuid", "title", "description", "url", "source",
+                    "published_at", "sentiment_score"):
+            value = news.get(key)
+            if value is None:
+                news_map[key] = {"NULL": True}
+            elif key == "sentiment_score":
+                # 감성 점수는 수치형(현재는 항상 None이라 이 분기는 미사용)
+                news_map[key] = {"N": _decimal_to_dynamo(value)}
+            else:
+                news_map[key] = {"S": str(value)}
+        news_list.append({"M": news_map})
+
+    return {
+        "category": {"S": category},
+        "date": {"S": date},
+        "timestamps": {"S": _build_timestamp()},
+        "count": {"N": str(len(items))},
+        "items": {"L": news_list},
+    }
 
 
 def _put_item(table_name: str, item: dict) -> bool:

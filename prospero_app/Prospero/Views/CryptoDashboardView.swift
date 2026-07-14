@@ -169,6 +169,9 @@ struct CryptoDashboardView: View {
                     case .macro:
                         // Macro Dashboard View
                         MacroDashboardView()
+                    case .news:
+                        // 뉴스 피드 (광고 게이팅 없음)
+                        NewsView()
                     case .ai:
                         // AI 데이터 분석
                         AIView()
@@ -1140,6 +1143,8 @@ struct BottomTabBar: View {
             return "target"
         case .macro:
             return "chart.bar.fill"
+        case .news:
+            return "newspaper.fill"
         case .ai:
             return "sparkles"
         case .settings:

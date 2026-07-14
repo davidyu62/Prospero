@@ -17,6 +17,7 @@ except ImportError:
 
 from crypto_collector import get_crypto_data
 from macro_collector import get_macro_data
+from news_collector import get_news_data
 from dynamodb_writer import save_data
 
 
@@ -37,6 +38,26 @@ def get_fred_api_key() -> str:
         return resp["Parameter"]["Value"]
     except Exception as e:
         print(f"[WARN] SSM에서 FRED API 키 조회 실패: {e}")
+        return ""
+
+
+def get_newsapi_api_key() -> str:
+    """
+    NewsAPI 키 조회
+    1. 환경변수 NEWSAPI_API_KEY
+    2. SSM Parameter Store (NEWSAPI_API_KEY_PARAM)
+    """
+    key = os.environ.get("NEWSAPI_API_KEY")
+    if key:
+        return key
+
+    param_name = os.environ.get("NEWSAPI_API_KEY_PARAM", "/prospero/newsapi-api-key")
+    try:
+        client = boto3.client("ssm")
+        resp = client.get_parameter(Name=param_name, WithDecryption=True)
+        return resp["Parameter"]["Value"]
+    except Exception as e:
+        print(f"[WARN] SSM에서 NewsAPI 키 조회 실패: {e}")
         return ""
 
 
@@ -61,8 +82,13 @@ def lambda_handler(event, context):
         macro_data = get_macro_data(date_str, fred_key)
         print(f"[INFO] 매크로 데이터 조회 완료: {macro_data is not None}")
 
-        # 3. DynamoDB 저장
-        result = save_data(date_str, crypto_data, macro_data)
+        # 3. 뉴스 데이터 조회 (하루 2회 호출: crypto/macro)
+        newsapi_key = get_newsapi_api_key()
+        news_data = get_news_data(date_str, newsapi_key)
+        print(f"[INFO] 뉴스 데이터 조회 완료: crypto={news_data.get('crypto') is not None}, macro={news_data.get('macro') is not None}")
+
+        # 4. DynamoDB 저장
+        result = save_data(date_str, crypto_data, macro_data, news_data)
         print(f"[INFO] 저장 결과: {result}")
 
         return {
@@ -71,6 +97,8 @@ def lambda_handler(event, context):
                 "date": date_str,
                 "crypto_saved": result["crypto_saved"],
                 "macro_saved": result["macro_saved"],
+                "crypto_news_saved": result["crypto_news_saved"],
+                "macro_news_saved": result["macro_news_saved"],
             },
         }
     except Exception as e:

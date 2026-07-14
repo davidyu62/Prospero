@@ -16,6 +16,11 @@ def get_table_names() -> tuple[str, str]:
     return crypto, macro
 
 
+def get_news_table_name() -> str:
+    """환경변수에서 뉴스 테이블 이름 조회"""
+    return os.environ.get("DYNAMODB_NEWS_TABLE", "TB_NEWS_DATA")
+
+
 def get_crypto_data_by_date(date: str) -> Optional[dict]:
     """
     TB_CRYPTO_DATA에서 특정 날짜 데이터 조회
@@ -462,3 +467,82 @@ def _item_to_crypto_with_date(date: str, item: dict) -> dict:
         "fundingRate": _n_to_float(item.get("fundingRate")) or 0,
         "activeAddresses": _n_to_int(item.get("activeAddresses")) or 0,
     }
+
+
+def get_news_by_date(category: str, date: str) -> Optional[list]:
+    """
+    TB_NEWS_DATA에서 특정 카테고리·날짜의 뉴스 조회
+    category: "crypto" | "macro", date: yyyyMMdd 형식
+    Returns: [뉴스 dict, ...] 또는 None (아이템 없음)
+    """
+    news_table = get_news_table_name()
+    try:
+        client = boto3.client("dynamodb")
+        resp = client.get_item(
+            TableName=news_table,
+            Key={"category": {"S": category}, "date": {"S": date}},
+        )
+        item = resp.get("Item")
+        if not item:
+            print(f"[INFO] 뉴스 데이터 없음: category={category}, date={date}")
+            return None
+        return _item_to_news_list(item)
+    except Exception as e:
+        print(f"[ERROR] DynamoDB 뉴스 조회 실패 (category={category}, date={date}): {e}")
+        return None
+
+
+def get_latest_news(category: str) -> Optional[dict]:
+    """
+    TB_NEWS_DATA에서 특정 카테고리의 가장 최근(SK 최대) 뉴스 조회.
+    date 미지정 시 사용.
+    Returns: {"date": "yyyyMMdd", "news": [...]} 또는 None
+    """
+    news_table = get_news_table_name()
+    try:
+        client = boto3.client("dynamodb")
+        resp = client.query(
+            TableName=news_table,
+            KeyConditionExpression="category = :cat",
+            ExpressionAttributeValues={":cat": {"S": category}},
+            ScanIndexForward=False,  # SK(date) 내림차순 → 최신 1건
+            Limit=1,
+        )
+        items = resp.get("Items", [])
+        if not items:
+            print(f"[INFO] 최신 뉴스 데이터 없음: category={category}")
+            return None
+        item = items[0]
+        date = item.get("date", {}).get("S", "")
+        return {"date": date, "news": _item_to_news_list(item)}
+    except Exception as e:
+        print(f"[ERROR] DynamoDB 최신 뉴스 조회 실패 (category={category}): {e}")
+        return None
+
+
+def _item_to_news_list(item: dict) -> list:
+    """DynamoDB 아이템(items: L)을 뉴스 dict 리스트로 변환"""
+    result = []
+    items_attr = item.get("items", {})
+    news_maps = items_attr.get("L", []) if isinstance(items_attr, dict) else []
+    for entry in news_maps:
+        news_map = entry.get("M", {})
+        result.append({
+            "uuid": _av_to_str(news_map.get("uuid")),
+            "title": _av_to_str(news_map.get("title")),
+            "description": _av_to_str(news_map.get("description")),
+            "url": _av_to_str(news_map.get("url")),
+            "source": _av_to_str(news_map.get("source")),
+            "published_at": _av_to_str(news_map.get("published_at")),
+            "sentiment_score": _n_to_float(news_map.get("sentiment_score")),
+        })
+    return result
+
+
+def _av_to_str(av: Optional[dict]) -> Optional[str]:
+    """DynamoDB AttributeValue를 문자열로 변환 (S 타입, NULL이면 None)"""
+    if not av or not isinstance(av, dict):
+        return None
+    if "S" in av:
+        return av["S"]
+    return None
