@@ -52,6 +52,16 @@ xcodebuild -project prospero_app/Prospero.xcodeproj \
 
 ## Claude 주의사항
 
+### 작업 워크플로 (필수)
+
+사용자가 수정/개발을 지시하면 **즉시 코드를 수정하지 않는다.** 다음 순서를 반드시 따른다.
+
+1. **설계 먼저**: `fable` 모델로 설계를 진행한다. (Task/Agent 실행 시 `model: fable` 지정)
+2. **설계 검토**: 설계 결과를 사용자에게 제시하고 확인을 받는다.
+3. **실제 개발**: 서브에이전트가 `opus` 모델로 구현한다. (Task/Agent 실행 시 `model: opus` 지정)
+
+즉, 설계는 fable, 구현은 opus 서브에이전트가 담당한다.
+
 (사용자가 발견한 실수 항목 추가)
 
 ## 참조 문서
