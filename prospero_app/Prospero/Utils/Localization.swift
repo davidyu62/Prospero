@@ -24,15 +24,10 @@ class Localization {
             case "Done": return "완료"
             case "Error": return "오류"
             case "Failed to load": return "로드 실패"
-            case "Ad Not Ready": return "광고 준비 안 됨"
-            case "OK": return "확인"
-            case "Ad Loading Message": return "광고를 불러오는 중입니다. 잠시 후 다시 시도해주세요."
             default: return key
             }
         default:
             switch key {
-            case "Ad Not Ready": return "Ad Not Ready"
-            case "Ad Loading Message": return "The ad is still loading. Please try again in a moment."
             default: return key
             }
         }
@@ -45,7 +40,6 @@ class Localization {
             switch key {
             case "Crypto Dashboard": return "암호화폐 대시보드"
             case "Macro Dashboard": return "거시경제 대시보드"
-            case "News": return "뉴스"
             case "AI": return "AI"
             case "AI Analysis": return "AI Insight"
             case "AI Analysis Description": return "Crypto와 Macro 데이터를 분석하여 투자 점수를 제공합니다."

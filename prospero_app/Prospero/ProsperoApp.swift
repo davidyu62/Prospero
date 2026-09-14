@@ -17,7 +17,7 @@ struct ProsperoApp: App {
         // Google AdMob SDK 초기화 (광고 로드 전 필수)
         GADMobileAds.sharedInstance().start { _ in
             Task { @MainActor in
-                RewardedAdManager.shared.loadAd()
+                InterstitialAdManager.shared.loadAd()
             }
         }
     }

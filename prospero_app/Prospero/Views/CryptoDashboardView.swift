@@ -20,7 +20,6 @@ struct CryptoDashboardView: View {
     @State private var historyEndDate: Date? = nil          // 30일 히스토리 마지막 날짜(X축 날짜 표기용)
     @State private var historyDates: [Date] = []            // 30일 실제 날짜(오래된→최신, X축용)
     @State private var updatedTime: String = ""
-    @State private var showAdNotReadyAlert = false
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
     
     private var localization: Localization {
@@ -169,9 +168,6 @@ struct CryptoDashboardView: View {
                     case .macro:
                         // Macro Dashboard View
                         MacroDashboardView()
-                    case .news:
-                        // 뉴스 피드 (광고 게이팅 없음)
-                        NewsView()
                     case .ai:
                         // AI 데이터 분석
                         AIView()
@@ -185,15 +181,8 @@ struct CryptoDashboardView: View {
                 BottomTabBar(selectedTab: $selectedTab, theme: theme, onAITap: {
                     // 광고 노출/전환 시간 동안 AI 데이터를 미리 로드해 진입 시 즉시 표시
                     AIView.prefetchIntoCache()
-                    // 마지막 광고 노출 후 2시간이 지났으면 리워드 광고 표시, 아니면 바로 진입
-                    if RewardedAdManager.shared.shouldShowAd() {
-                        RewardedAdManager.shared.showAd(
-                            onFinish: { selectedTab = .ai },
-                            onAdNotReady: { selectedTab = .ai }
-                        )
-                    } else {
-                        selectedTab = .ai
-                    }
+                    // AI 탭 진입 시마다 전면 광고 표시(미로드 시 즉시 진입), 광고가 닫히면 AI 탭으로 전환
+                    InterstitialAdManager.shared.showAd { selectedTab = .ai }
                 })
             }
         }
@@ -217,11 +206,6 @@ struct CryptoDashboardView: View {
         }
         .sheet(item: $selectedMetric) { metric in
             MetricDetailSheet(metric: metric, history: history(for: metric), endDate: historyEndDate, historyDates: historyDates.isEmpty ? nil : historyDates, theme: theme)
-        }
-        .alert(localization.common("Ad Not Ready"), isPresented: $showAdNotReadyAlert) {
-            Button(localization.common("OK"), role: .cancel) {}
-        } message: {
-            Text(localization.common("Ad Loading Message"))
         }
     }
     
@@ -1143,8 +1127,6 @@ struct BottomTabBar: View {
             return "target"
         case .macro:
             return "chart.bar.fill"
-        case .news:
-            return "newspaper.fill"
         case .ai:
             return "sparkles"
         case .settings:

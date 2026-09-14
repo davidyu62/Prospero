@@ -59,7 +59,6 @@ struct CryptoDashboardData {
 enum TabItem: String, CaseIterable {
     case crypto = "Crypto"
     case macro = "Macro"
-    case news = "News"
     case ai = "AI"
     case settings = "Settings"
 }
