@@ -1,4 +1,4 @@
-# Prospero — App Store Connect 영문 메타데이터 (v1.0)
+# Prospero — App Store Connect 영문 메타데이터 (v1.1)
 
 App Store Connect의 각 입력란에 그대로 복사해 넣을 수 있도록 필드별로 정리했습니다.
 각 항목의 글자 수 제한을 준수했습니다. (스크린샷은 `screenshots/` 폴더 참조)
@@ -7,21 +7,29 @@ App Store Connect의 각 입력란에 그대로 복사해 넣을 수 있도록 �
 
 ## App Name (앱 이름) — 최대 30자
 
-```
-Prospero: Crypto & Macro
-```
-(24자)
+> 현재 App Store에 실제 게시된 앱 이름입니다.
 
-> 대안: `Prospero — Market Signals` (24자)
+```
+Prospero AI
+```
+(11자)
+
+> 참고: `Prospero: Crypto & Macro` (24자), `Prospero — Market Signals` (24자)는 v1.0 문서 초안(미사용)입니다.
 
 ---
 
 ## Subtitle (부제) — 최대 30자
 
 ```
-Bitcoin, macro & AI signals
+Bitcoin & Macro Market Signals
 ```
-(27자)
+(30자)
+
+> - v1.0에서는 부제가 App Store Connect에 입력되지 않아, 스토어에 부제 대신 카테고리가 표시되었습니다(2026-09-15 확인).
+> - 부제는 **새 버전 제출 시에만** 수정할 수 있습니다.
+> - 앱 이름에 이미 "AI"가 있으므로 부제에서는 중복을 피해 제외했습니다.
+> - 대안: `Crypto & Macro Market Signals` (29자)
+> - 한국어 현지화 부제: `비트코인·거시경제 투자 시그널` (16자)
 
 ---
 
@@ -38,9 +46,11 @@ Track Bitcoin, on-chain metrics, and key macro indicators in one place — plus 
 ## Keywords (키워드) — 최대 100자, 쉼표로 구분(공백 최소화)
 
 ```
-bitcoin,crypto,BTC,fear greed,macro,CPI,inflation,DXY,VIX,treasury,on-chain,MVRV,investing
+crypto,BTC,fear greed,CPI,inflation,DXY,VIX,treasury,on-chain,MVRV,investing,fed,rates,dashboard
 ```
-(90자)
+(96자)
+
+> 앱 이름/부제에 이미 포함된 단어(bitcoin, macro, market, signals, AI)는 Apple이 이미 색인하므로 키워드에서 중복 제외했습니다.
 
 ---
 
@@ -97,6 +107,26 @@ Prospero is provided for informational and educational purposes only and does no
 
 ## What's New (새로운 기능) — 버전별 릴리스 노트
 
+### v1.1
+
+```
+• Smoother access to AI Advisor — no more waiting for ads to load before opening the tab
+• General stability and performance improvements
+```
+(137자)
+
+대안(상세):
+
+```
+What's New
+• AI Advisor now opens more smoothly. If an ad isn't ready, you go straight in — no more "Ad Not Ready" message.
+• Streamlined the app by removing unused components.
+• Bug fixes and stability improvements.
+```
+(216자)
+
+### 이전 버전 기록 — v1.0
+
 ```
 Welcome to Prospero 1.0.
 
@@ -136,8 +166,11 @@ App Store Connect 제출 전 아래 항목을 반드시 준비/확인해야 합�
 
 ### 필수 URL
 - [ ] **Privacy Policy URL** — AdMob(광고 SDK)을 사용하므로 **개인정보처리방침 URL이 필수**입니다. 반드시 공개된 웹 페이지 필요.
+  - `https://davidyu62.github.io/privacy-policy.html`
 - [ ] **Support URL** — 문의/지원 페이지 (간단한 랜딩 페이지 또는 이메일 안내 페이지도 가능)
-- [ ] **Marketing URL** (선택)
+- [ ] **Marketing URL** — `https://davidyu62.github.io/`
+  - App Store Connect상 선택 항목이지만, AdMob이 이 도메인 루트의 app-ads.txt(`https://davidyu62.github.io/app-ads.txt`)로 앱을 확인하므로 **사실상 필수**입니다.
+  - github.com 저장소 URL은 사용할 수 없습니다(도메인 루트에 app-ads.txt 파일을 둘 수 없음).
 
 ### App Privacy (앱 개인정보 보호) 신고
 - [ ] AdMob(Google Mobile Ads) SDK 사용 → **광고용 데이터 수집 신고** 필요
@@ -151,7 +184,7 @@ App Store Connect 제출 전 아래 항목을 반드시 준비/확인해야 합�
 - [ ] **Export Compliance(수출 규정)**: HTTPS 표준 암호화만 사용 시 "면제(exempt)" 선택 가능. `ITSAppUsesNonExemptEncryption = NO`를 Info.plist에 추가하면 매 빌드 질문을 건너뛸 수 있음.
 - [ ] **App Icon(1024×1024)**: 마케팅 아이콘 준비 (알파 채널 없는 PNG)
 - [ ] **디바이스 지원**: iPhone 전용으로 변경 완료(device family = 1). iPad 스크린샷 불필요.
-- [ ] **번들 ID**: `com.davidyu.Prospero`, 버전 1.0 (MARKETING_VERSION)
+- [ ] **번들 ID**: `com.davidyu.Prospero`, 버전 1.1 (MARKETING_VERSION)
 
 ### 스크린샷 (`screenshots/` 폴더)
 두 가지 사이즈 세트를 준비했습니다. **App Store Connect가 요구하는 슬롯에 맞는 세트를 업로드**하세요.
@@ -161,3 +194,14 @@ App Store Connect 제출 전 아래 항목을 반드시 준비/확인해야 합�
 - 참고: 앱이 iOS 26.2를 요구해 1284×2778/1242×2688은 네이티브 렌더가 불가하여, 6.9" 원본을
   해당 해상도로 정확히 리사이즈했습니다(종횡비 차 0.4% 미만, 육안 동일).
 - 라이트/다크 중 한 세트만 올려도 되고, 슬롯당 최대 10장까지 등록 가능.
+
+---
+
+## v1.1 제출 체크리스트
+
+- [ ] **버전**: 1.1 (빌드 6)
+- [ ] **What's New**: 위 v1.1 릴리스 노트 입력
+- [ ] **Subtitle / Keywords**: 위 값으로 입력 (부제 30자, 키워드 96자)
+- [ ] **Marketing URL**: `https://davidyu62.github.io/` 입력
+- [ ] **승인 후 AdMob 콘솔**: "앱 확인 → 업데이트 확인" 실행 (app-ads.txt 재확인)
+- [ ] **AdMob 전면 광고 단위 AI_Advisor** (`ca-app-pub-4332007596408909/3581087089`)는 Release 빌드에서만 사용
