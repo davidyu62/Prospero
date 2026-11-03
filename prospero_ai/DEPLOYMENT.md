@@ -132,6 +132,7 @@ cd prospero_ai
 # .env 파일 생성
 cat > .env << 'EOF'
 OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-5.4-mini
 DYNAMODB_CRYPTO_TABLE=TB_CRYPTO_DATA
 DYNAMODB_MACRO_TABLE=TB_MACRO_DATA
 DYNAMODB_AI_TABLE=TB_AI_INSIGHT
@@ -146,20 +147,30 @@ python run_local.py 20250304
 ### Lambda 함수 등록 및 배포
 
 ```bash
-# 1. deploy.sh 스크립트 실행 (자동으로 함수 생성 또는 업데이트)
+# 1. deploy.sh 스크립트 실행 (prospero_ai.zip 생성)
+#    - 의존성은 requirements-lambda.txt 기준으로 설치 (langchain-openai만, boto3는 런타임 내장)
+#    - Lambda 직접 업로드 한도(50MB) 이하로 유지
 cd prospero_ai
 chmod +x deploy.sh
-./deploy.sh prospero-ai
+./deploy.sh
 
-# 2. 환경 변수 설정 (OpenAI API 키)
-aws lambda update-function-configuration \
-  --function-name prospero-ai \
+# 1-1. 생성된 zip으로 함수 코드 업데이트
+aws lambda update-function-code \
+  --function-name prospero_ai \
   --region ap-northeast-2 \
-  --environment Variables="{OPENAI_API_KEY=sk-...,DYNAMODB_CRYPTO_TABLE=TB_CRYPTO_DATA,DYNAMODB_MACRO_TABLE=TB_MACRO_DATA,DYNAMODB_AI_TABLE=TB_AI_INSIGHT,AWS_DEFAULT_REGION=ap-northeast-2}"
+  --zip-file fileb://prospero_ai.zip
+
+# 2. 환경 변수 설정 (OpenAI API 키, 모델)
+#    ⚠️ --environment는 기존 환경변수 전체를 덮어씁니다. 누락한 변수는 삭제되므로 반드시 모든 변수를 함께 지정하세요.
+#    ⚠️ AWS_DEFAULT_REGION은 Lambda 예약 변수라 지정할 수 없습니다 (런타임이 자동 설정).
+aws lambda update-function-configuration \
+  --function-name prospero_ai \
+  --region ap-northeast-2 \
+  --environment Variables="{OPENAI_API_KEY=sk-...,OPENAI_MODEL=gpt-5.4-mini,DYNAMODB_CRYPTO_TABLE=TB_CRYPTO_DATA,DYNAMODB_MACRO_TABLE=TB_MACRO_DATA,DYNAMODB_AI_TABLE=TB_AI_INSIGHT}"
 
 # 3. 함수 설정 확인
 aws lambda get-function-configuration \
-  --function-name prospero-ai \
+  --function-name prospero_ai \
   --region ap-northeast-2
 ```
 
@@ -167,10 +178,10 @@ aws lambda get-function-configuration \
 
 | 속성 | 값 |
 |------|-----|
-| 함수명 | `prospero-ai` |
+| 함수명 | `prospero_ai` |
 | 런타임 | Python 3.11 |
 | 핸들러 | `lambda_function.lambda_handler` |
-| 타임아웃 | 60초 |
+| 타임아웃 | 300초 |
 | 메모리 | 256MB |
 | 역할 | `arn:aws:iam::...:role/prospero-ai-lambda-role` |
 
@@ -186,7 +197,7 @@ Mac에서 `pip install`로 패키지를 넣으면 **pydantic**, **langchain**의
 
 ```bash
 docker run --rm -v "$(pwd):/out" public.ecr.aws/sam/build-python3.11:latest \
-  pip install -r requirements.txt -t /out/build/
+  pip install -r requirements-lambda.txt -t /out/build/
 # 이후 build/ 에 소스 복사 후 zip 생성
 ```
 
@@ -209,12 +220,12 @@ aws events put-rule \
 # 2. Lambda를 규칙의 대상으로 등록
 aws events put-targets \
   --rule prospero-ai-daily \
-  --targets "Id"="1","Arn"="arn:aws:lambda:ap-northeast-2:123456789012:function:prospero-ai","RoleArn"="arn:aws:iam::123456789012:role/service-role/EventBridgeInvokeRole" \
+  --targets "Id"="1","Arn"="arn:aws:lambda:ap-northeast-2:123456789012:function:prospero_ai","RoleArn"="arn:aws:iam::123456789012:role/service-role/EventBridgeInvokeRole" \
   --region ap-northeast-2
 
 # 3. Lambda 함수에 EventBridge 호출 권한 부여
 aws lambda add-permission \
-  --function-name prospero-ai \
+  --function-name prospero_ai \
   --statement-id AllowEventBridgeInvoke \
   --action lambda:InvokeFunction \
   --principal events.amazonaws.com \
@@ -241,7 +252,7 @@ aws events list-targets-by-rule --rule prospero-ai-daily --region ap-northeast-2
 ```bash
 # Lambda 함수 직접 호출
 aws lambda invoke \
-  --function-name prospero-ai \
+  --function-name prospero_ai \
   --region ap-northeast-2 \
   --payload '{}' \
   response.json
@@ -254,7 +265,7 @@ cat response.json
 
 ```bash
 # 최근 로그 출력
-aws logs tail /aws/lambda/prospero-ai --follow --region ap-northeast-2
+aws logs tail /aws/lambda/prospero_ai --follow --region ap-northeast-2
 ```
 
 ---
@@ -285,6 +296,7 @@ aws logs tail /aws/lambda/prospero-ai --follow --region ap-northeast-2
 - [ ] prospero_ai 로컬 테스트 완료
 - [ ] Lambda 함수 배포 (`./deploy.sh`)
 - [ ] Lambda 환경 변수 설정 (OpenAI API 키)
+- [ ] Lambda 환경 변수 OPENAI_MODEL 설정 (기본값 gpt-5.4-mini, 미설정 시 코드 기본값 사용)
 - [ ] EventBridge 규칙 생성
 - [ ] Lambda EventBridge 호출 권한 부여
 - [ ] prospero_backend API 엔드포인트 추가
@@ -296,7 +308,7 @@ aws logs tail /aws/lambda/prospero-ai --follow --region ap-northeast-2
 ## 8. 문제 해결
 
 ### Lambda 함수 시간 초과
-- 타임아웃 60초에서 120초로 증가
+- 현재 Lambda 타임아웃은 300초 (OpenAI 요청 타임아웃은 `OPENAI_TIMEOUT`, 기본 90초 + 재시도 1회)
 - OpenAI API 응답 지연 확인
 
 ### DynamoDB 용량 부족
@@ -307,3 +319,9 @@ aws logs tail /aws/lambda/prospero-ai --follow --region ap-northeast-2
 - API 키 확인
 - 요청 레이트 제한 (100 RPM, 3.5M tokens/min) 확인
 - 모델 이용 가능 상태 확인
+- **모델 종료(deprecation) 시**: 코드 수정 없이 Lambda 환경변수 `OPENAI_MODEL`만 후속 모델로 변경해 대응
+  (예: `OPENAI_MODEL=gpt-5.4-mini`). `--environment`는 전체 덮어쓰기이므로 기존 변수도 모두 함께 지정
+- **`unsupported_parameter` 오류** (예: `reasoning_effort` 미지원 모델):
+  `OPENAI_REASONING_EFFORT`를 빈 값(`OPENAI_REASONING_EFFORT=`)으로 설정하면 해당 파라미터를 전송하지 않음
+- 비추론형 모델(gpt-4o 등)은 `OPENAI_TEMPERATURE`(기본 0.7)가 적용되고, 추론형 모델(gpt-5*, o*)은 temperature를 전송하지 않음
+- JSON 파싱 실패 시 CloudWatch 로그의 `원본 응답(앞 500자)` 및 `finish_reason=length` 경고로 원인 확인

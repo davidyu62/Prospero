@@ -13,6 +13,7 @@
 # v5.1 (리포트 가독성):
 # - headline(결론 한 줄), watch_point(지켜볼 것) 필드 추가
 # - 해요체·짧은 문장·의미 먼저·용어 풀이 문체 규칙, 근거는 '의미 — 설명 (수치)' 형태
+# 모델 교체 (2026-11): gpt-4-turbo 종료 대응 → 기본 gpt-5.4-mini (OPENAI_MODEL로 변경 가능), JSON 모드 적용
 
 import json
 import os
@@ -25,8 +26,9 @@ from langchain_core.messages import SystemMessage, HumanMessage
 # 상수 및 설정
 # ============================================================================
 
-# LLM 모델 (환경변수 OPENAI_MODEL로 덮어쓰기 가능)
-DEFAULT_LLM_MODEL = "gpt-4.1"
+# OpenAI 모델 기본값 (환경변수 OPENAI_MODEL / OPENAI_REASONING_EFFORT로 재정의 가능)
+DEFAULT_MODEL = "gpt-5.4-mini"
+DEFAULT_REASONING_EFFORT = "low"
 
 # 연준 광의 달러지수(DTWEXBGS) 구간 경계. ICE DXY 95/100/105/110을 약 1.17배로 환산
 DOLLAR_BROAD_THRESHOLDS = (111.0, 117.0, 123.0, 129.0)
@@ -725,11 +727,38 @@ def _ensure_field(obj: Dict, key: str, default_value) -> None:
 # ScoreAnalyzer 클래스
 # ============================================================================
 
+def _is_reasoning_model(model: str) -> bool:
+    """추론형 모델(gpt-5*, o1/o3/o4 계열) 여부 판별. 이름에 'chat'이 포함된 모델은 비추론형으로 취급"""
+    name = (model or "").lower()
+    if "chat" in name:
+        return False
+    return name.startswith(("gpt-5", "o1", "o3", "o4"))
+
+
 class ScoreAnalyzer:
-    def __init__(self, model: Optional[str] = None):
-        # gpt-4-turbo는 OpenAI에서 지원 종료(2026-12 확인). 환경변수 OPENAI_MODEL로 교체 가능
-        model = model or os.getenv("OPENAI_MODEL", DEFAULT_LLM_MODEL)
-        self.llm = ChatOpenAI(model=model, temperature=0.4)  # 문체·형식 일관성을 위해 0.7→0.4
+    def __init__(self, model: str = None):
+        model = model or os.getenv("OPENAI_MODEL", DEFAULT_MODEL)
+
+        llm_kwargs = {
+            "model": model,
+            "timeout": float(os.getenv("OPENAI_TIMEOUT", "90")),
+            "max_retries": 1,
+            # JSON 모드: 응답을 항상 JSON 객체로 강제 (프롬프트에 'JSON' 문구 포함 필요)
+            "model_kwargs": {"response_format": {"type": "json_object"}},
+        }
+
+        reasoning_effort = None
+        if _is_reasoning_model(model):
+            # 추론형 모델은 temperature 미지원 → reasoning_effort만 전달 (빈 값이면 미전송)
+            reasoning_effort = os.getenv("OPENAI_REASONING_EFFORT", DEFAULT_REASONING_EFFORT)
+            if reasoning_effort:
+                llm_kwargs["reasoning_effort"] = reasoning_effort
+        else:
+            llm_kwargs["temperature"] = float(os.getenv("OPENAI_TEMPERATURE", "0.7"))
+
+        self.model_name = model
+        self.llm = ChatOpenAI(**llm_kwargs)
+        print(f"🤖 LLM 모델: {model} (reasoning_effort={reasoning_effort or '미전송'})")
 
     def analyze(self, date: str, crypto_data_json: str, macro_data_json: str, score_data: Dict = None) -> Dict:
         """종합 분석
@@ -836,6 +865,12 @@ class ScoreAnalyzer:
         ]
 
         response = self.llm.invoke(messages)
+
+        # 출력 토큰 한도 도달로 응답이 잘린 경우 경고 (JSON 파싱 실패 진단용)
+        finish_reason = (getattr(response, "response_metadata", None) or {}).get("finish_reason")
+        if finish_reason == "length":
+            print(f"⚠️  LLM 응답이 토큰 한도로 잘렸습니다 (finish_reason=length, model={self.model_name})")
+
         llm_response = self._parse_llm_response(response.content, confidence_label)
 
         # 11. 결과 구성
@@ -1100,6 +1135,8 @@ class ScoreAnalyzer:
 
         except json.JSONDecodeError as e:
             print(f"⚠️  JSON 파싱 실패: {e}")
+            # 진단용: 원본 응답 앞 500자 출력
+            print(f"   원본 응답(앞 500자): {str(raw_response)[:500]!r}")
 
             # 기본값 반환 (v5.0 모든 필드 포함, v3.0 6개 신규 지표 포함)
             required_indicators = [

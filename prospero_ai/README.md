@@ -10,13 +10,13 @@ Prospero의 핵심 분석 엔진입니다. 11개 지표 기반 결정론적 투�
 - 암호화폐/거시경제 데이터에서 11개 지표 점수 계산 (Python 결정론적)
 - 시장 국면(Regime) 감지 및 강도 평가
 - 기본 점수 + 조정값을 통한 최종 투자 점수 계산
-- GPT-4 Turbo를 활용한 지표별 정성적 분석 생성
+- OpenAI `gpt-5.4-mini`(기본값, `OPENAI_MODEL`로 변경 가능)를 활용한 지표별 정성적 분석 생성
 - 결과를 DynamoDB에 저장
 
 ### 기술 스택
 - **런타임**: Python 3.11 (AWS Lambda)
 - **분석 엔진**: Python (numpy 없는 경량 구현)
-- **LLM**: OpenAI GPT-4 Turbo (langchain)
+- **LLM**: OpenAI `gpt-5.4-mini` (기본값, `OPENAI_MODEL`로 변경 가능, langchain)
 - **저장소**: AWS DynamoDB (ap-northeast-2)
 
 ### 핵심 특징
@@ -123,7 +123,8 @@ prospero_ai/
 ├── result_writer.py        # 분석 결과 저장
 ├── lambda_function.py      # Lambda 진입점
 ├── run_local.py           # 로컬 테스트
-├── requirements.txt        # Python 의존성
+├── requirements.txt        # Python 의존성 (로컬 실행용)
+├── requirements-lambda.txt # Lambda 배포용 의존성 (deploy.sh 사용)
 ├── INVESTMENT_FORMULA.md   # 점수 계산 공식 상세
 ├── DEPLOYMENT.md          # Lambda 배포 가이드
 └── README.md              # 이 파일
@@ -553,6 +554,7 @@ class ResultWriter:
 ```bash
 # OpenAI
 OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-5.4-mini   # 선택 (기본값: gpt-5.4-mini)
 
 # AWS
 AWS_DEFAULT_REGION=ap-northeast-2
@@ -564,11 +566,13 @@ DYNAMODB_AI_TABLE=TB_AI_INSIGHT
 ### Python 의존성
 
 ```
-langchain
-langchain_openai
+# requirements.txt (로컬 실행용)
+langchain-openai  # langchain_core 포함
 boto3
-requests
 python-dotenv
+
+# requirements-lambda.txt (Lambda 배포용, deploy.sh 사용)
+langchain-openai  # boto3는 Lambda 런타임 내장이라 제외
 ```
 
 ---

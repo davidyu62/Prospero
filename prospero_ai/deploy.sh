@@ -16,13 +16,13 @@ rm -rf build
 # 디렉토리 생성
 mkdir -p build
 
-# 1. requirements.txt에서 패키지 설치
+# 1. requirements-lambda.txt에서 패키지 설치 (boto3는 Lambda 런타임 내장이라 제외)
 echo "📥 Python 패키지 설치..."
-pip3 install -r requirements.txt --target build/ \
+pip3 install -r requirements-lambda.txt --target build/ \
   --platform manylinux2014_x86_64 \
   --python-version 3.11 \
   --only-binary=:all: \
-  --quiet 2>/dev/null || pip3 install -r requirements.txt --target build/ --quiet
+  --quiet 2>/dev/null || pip3 install -r requirements-lambda.txt --target build/ --quiet
 
 # 2. 소스 파일 복사
 echo "📄 소스 파일 복사..."
