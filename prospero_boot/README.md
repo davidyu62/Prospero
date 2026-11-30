@@ -1,112 +1,52 @@
 # Prospero Boot
 
-CoinDesk API를 활용한 암호화폐 뉴스 조회 Spring Boot 서비스
+암호화폐·거시경제 시장 지표를 개별 조회하는 Spring Boot REST 서비스
 
 ## 개요
 
-이 서비스는 CoinDesk API를 통해 암호화폐 관련 뉴스를 일 단위로 조회할 수 있는 REST API를 제공합니다.
-
-## 주요 기능
-
-- **날짜별 핫 뉴스 조회**: 특정 날짜의 핫 뉴스를 조회 (yyyyMMdd 형식)
-- **최근 핫 뉴스 조회**: 최근 N개의 핫 뉴스를 조회
-- **자동 날짜 파싱**: 잘못된 날짜 입력 시 오늘 날짜로 자동 설정
-- **구조화된 응답**: JSON 형식의 구조화된 뉴스 데이터 제공
+Binance, CoinMetrics, FRED API에서 지표를 가져와 `/api/indicators` 아래 엔드포인트로 제공합니다.
 
 ## 시스템 요구사항
 
 - Java 17 이상
 - Maven 3.6 이상
-- CoinDesk API 키
+- FRED API 키 (거시경제 지표용)
 
 ## 빌드 및 실행
 
-### 빌드
-
 ```bash
 cd prospero_boot
-mvn clean package
-```
-
-### 실행
-
-```bash
-# API 키는 application.yml에 설정되어 있으므로 직접 실행 가능
+export FRED_API_KEY=your_fred_api_key   # application.yml이 ${FRED_API_KEY:}로 참조
 mvn spring-boot:run
 ```
 
-또는
+빌드 후 실행:
 
 ```bash
+mvn clean package
 java -jar target/prospero-boot-1.0.0.jar
 ```
 
+환경변수 예시는 [.env.example](.env.example)을 참고하세요. 실제 키는 저장소에 커밋하지 않습니다.
+
 ## API 엔드포인트
 
-### 1. 날짜별 뉴스 조회
+`date`는 선택 파라미터(yyyyMMdd)이며, 생략하면 오늘 기준으로 조회합니다.
 
-**요청**
+| 엔드포인트 | 지표 | 출처 | `date` |
+|---|---|---|---|
+| `GET /api/indicators/funding-rate` | 펀딩비 (실시간) | Binance | — |
+| `GET /api/indicators/active-addresses` | 활성 주소 수 | CoinMetrics | 선택 |
+| `GET /api/indicators/mvrv` | MVRV | CoinMetrics | 선택 |
+| `GET /api/indicators/vix` | VIX 변동성 지수 | FRED | 선택 |
+| `GET /api/indicators/oil` | WTI 유가 | FRED | 선택 |
+| `GET /api/indicators/yield-spread` | 장단기 금리차 (T10Y2Y) | FRED | 선택 |
+| `GET /api/indicators/breakeven-inflation` | 10년 기대인플레이션 | FRED | 선택 |
 
-```bash
-GET /api/news/by-date?date=20260429
-```
-
-**파라미터**
-
-- `date` (선택): 조회 날짜 (yyyyMMdd 형식, 예: 20260429)
-  - 생략 시: 오늘 날짜로 설정
-
-**응답 (성공)**
-
-```json
-{
-  "date": "20260429",
-  "count": 5,
-  "news": [
-    {
-      "id": "news-123",
-      "title": "Bitcoin Price Surge",
-      "description": "Bitcoin reaches new highs...",
-      "url": "https://coindesk.com/news/123",
-      "publishedAt": "2026-04-29T10:30:00",
-      "source": "CoinDesk",
-      "image": "https://example.com/image.jpg",
-      "categories": ["Bitcoin", "Markets"]
-    }
-  ]
-}
-```
-
-### 2. 최근 뉴스 조회
-
-**요청**
+요청 예시는 [api.http](api.http)에 있습니다.
 
 ```bash
-GET /api/news/latest?limit=30
-```
-
-**파라미터**
-
-- `limit` (선택): 조회 건수 (기본값: 30)
-
-**응답 (성공)**
-
-```json
-{
-  "count": 30,
-  "news": [
-    {
-      "id": "news-456",
-      "title": "Ethereum Updates Coming",
-      "description": "New Ethereum upgrades...",
-      "url": "https://coindesk.com/news/456",
-      "publishedAt": "2026-04-29T12:00:00",
-      "source": "CoinDesk",
-      "image": "https://example.com/image.jpg",
-      "categories": ["Ethereum"]
-    }
-  ]
-}
+curl "http://localhost:8080/api/indicators/mvrv?date=20260502"
 ```
 
 ## 프로젝트 구조
@@ -116,67 +56,37 @@ prospero_boot/
 ├── src/
 │   ├── main/
 │   │   ├── java/com/prospero/
-│   │   │   ├── ProsperoBootApplication.java    # 메인 클래스
+│   │   │   ├── ProsperoBootApplication.java          # 메인 클래스
 │   │   │   ├── controller/
-│   │   │   │   └── NewsController.java         # REST 컨트롤러
+│   │   │   │   └── MarketIndicatorController.java    # /api/indicators REST 컨트롤러
 │   │   │   ├── service/
-│   │   │   │   └── CryptoPanicService.java     # CryptoPanic API 서비스
+│   │   │   │   ├── BinanceService.java               # 펀딩비
+│   │   │   │   ├── CoinMetricsService.java           # 활성 주소, MVRV
+│   │   │   │   └── FredService.java                  # VIX, 유가, 금리차, 기대인플레이션
 │   │   │   └── dto/
-│   │   │       ├── CryptoNews.java             # 뉴스 DTO
-│   │   │       └── CryptoPanicResponse.java    # API 응답 DTO
+│   │   │       ├── CryptoIndicatorResponse.java
+│   │   │       └── MacroIndicatorResponse.java
 │   │   └── resources/
-│   │       └── application.yml                 # 설정 파일
+│   │       └── application.yml                       # 설정 (키는 환경변수 주입)
 │   └── test/
-│       └── java/com/prospero/               # 테스트 클래스
-├── pom.xml                                     # Maven 설정
-└── README.md                                   # 이 파일
+│       └── java/com/prospero/
+├── api.http                                          # 요청 예시
+├── .env.example                                      # 환경변수 예시
+└── pom.xml
 ```
 
 ## 의존성
 
-- Spring Boot 3.2.0
-- Spring Web
-- Spring Data JPA
+- Spring Boot 3.2.0 (Web)
 - Lombok
-- H2 Database (개발/테스트)
-- Jackson (JSON 처리)
+- Jackson
 
-## 설정
-
-### CoinDesk API 키 설정
-
-API 키는 `application.yml` 파일에 직접 설정되어 있습니다:
-
-```yaml
-coindesk:
-  api:
-    key: c8ab9e6fb8bb7a4bc1137dc540f784dc7915037f9078b02f5e7477bc5ddefcbc
-```
-
-API 키를 변경하려면 `src/main/resources/application.yml` 파일을 수정하세요.
-
-## 개발 팁
-
-### IDE 설정
-
-IntelliJ IDEA에서:
-1. File → Open → prospero_boot 폴더 선택
-2. Maven 자동 설정 완료 후 시작
-
-VS Code에서:
-1. Extension: Extension Pack for Java 설치
-2. F5로 디버깅 시작
-
-### 로컬 테스트
+## 테스트
 
 ```bash
-# 최근 뉴스 30개 조회
-curl "http://localhost:8080/api/news/latest?limit=30"
-
-# 2026년 4월 29일 뉴스 조회
-curl "http://localhost:8080/api/news/by-date?date=20260429"
+mvn test
 ```
 
-## 라이센스
+## 라이선스
 
 MIT
