@@ -138,7 +138,6 @@ struct MetricDetailSheet: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(localization.common("Done")) { dismiss() }
-                        .foregroundColor(.accentColor)
                 }
             }
         }
@@ -146,39 +145,29 @@ struct MetricDetailSheet: View {
         // 앱은 ThemeManager로 다크/라이트를 자체 관리하므로 기기 설정과 앱 테마가
         // 어긋나면(예: 기기 다크 + 앱 라이트) 세그먼트 선택 텍스트 대비가 나빠진다.
         // 시트 전체에 앱 테마를 강제해 시스템 컨트롤도 앱 테마 외형으로 그려지게 한다.
+        .tint(theme.accent)
         .preferredColorScheme(theme.theme == .dark ? .dark : .light)
     }
 
     // MARK: - 헤더 (이름 · 현재값 · 1줄 해석)
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Circle()
-                    .fill(theme.cardIconBackground)
-                    .frame(width: 44, height: 44)
-                    .overlay(
-                        Image(systemName: iconName)
-                            .font(.system(size: 18))
-                            .foregroundColor(.accentColor)
-                    )
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(displayName)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(theme.primaryText)
-                    Text(displaySubtitle)
-                        .font(.system(size: 12))
-                        .foregroundColor(theme.secondaryText)
-                }
-
-                Spacer()
-
-                Text(metric.value)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(theme.primaryText)
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(displayName)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundColor(theme.primaryText)
+                .accessibilityAddTraits(.isHeader)
+            Text(displaySubtitle)
+                .font(PFont.caption)
+                .foregroundColor(theme.tertiaryText)
+            Text(metric.value)
+                .font(PFont.reading(40))
+                .foregroundColor(theme.primaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.top, 8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - 차트 탭
@@ -212,11 +201,8 @@ struct MetricDetailSheet: View {
                         divider
                         statCell(kor ? "최고" : "High", s.max)
                     }
-                    .padding(.vertical, 12)
-                    .background(
-                        RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
-                            .fill(theme.cardBackground)
-                    )
+                    .padding(.vertical, 14)
+                    .surface(theme, radius: 16)
                 }
 
                 if !usingRealData {
@@ -261,10 +247,10 @@ struct MetricDetailSheet: View {
     private func statCell(_ label: String, _ value: Double) -> some View {
         VStack(spacing: 4) {
             Text(label)
-                .font(.system(size: 11))
-                .foregroundColor(theme.secondaryText)
+                .font(PFont.micro)
+                .foregroundColor(theme.tertiaryText)
             Text(formatNumber(value))
-                .font(.system(size: 15, weight: .semibold))
+                .font(PFont.reading(18))
                 .foregroundColor(theme.primaryText)
         }
         .frame(maxWidth: .infinity)
@@ -272,8 +258,8 @@ struct MetricDetailSheet: View {
 
     private var divider: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.08))
-            .frame(width: 0.5, height: 28)
+            .fill(theme.hairline)
+            .frame(width: 0.5, height: 30)
     }
 
     // MARK: - 설명 탭
@@ -286,18 +272,18 @@ struct MetricDetailSheet: View {
             if !definition.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(kor ? "정의" : "Definition")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(PFont.sectionTitle)
                         .foregroundColor(theme.primaryText)
                     Text(definition)
-                        .font(.system(size: 14))
-                        .foregroundColor(theme.secondaryText)
-                        .lineSpacing(4)
+                        .font(PFont.body)
+                        .foregroundColor(theme.primaryText)
+                        .lineSpacing(5)
                 }
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Text(kor ? "방향의 의미" : "What direction means")
-                    .font(.system(size: 15, weight: .semibold))
+                Text(kor ? "방향의 의미" : "What each direction means")
+                    .font(PFont.sectionTitle)
                     .foregroundColor(theme.primaryText)
 
                 if let up = interpretation(.up) {
@@ -315,7 +301,7 @@ struct MetricDetailSheet: View {
         HStack(alignment: .top, spacing: 10) {
             Text(symbol)
                 .font(.system(size: 14, weight: .bold))
-                .foregroundColor(interp.sentiment.color)
+                .foregroundColor(sentimentColor(interp.sentiment))
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
@@ -328,14 +314,20 @@ struct MetricDetailSheet: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
-                .fill(theme.cardBackground)
-        )
+        .padding(14)
+        .surface(theme, radius: 16)
     }
 
     // MARK: - 헬퍼
+
+    private func sentimentColor(_ s: IndicatorSentiment) -> Color {
+        switch s {
+        case .bullish: return theme.bull
+        case .bearish: return theme.bear
+        case .warning: return theme.caution
+        case .neutral: return theme.secondaryText
+        }
+    }
 
     // 지표별 아이콘 (MetricCard와 동일 규칙)
     private var iconName: String {

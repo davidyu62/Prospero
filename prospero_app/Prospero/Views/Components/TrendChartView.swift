@@ -28,6 +28,10 @@ struct TrendChartView: View {
     var axisDateFormat: String = "M/d"
     /// Y축 범위 강제(예: 공포탐욕지수 0...100). nil이면 데이터로 자동 계산.
     var yDomainOverride: ClosedRange<Double>? = nil
+    /// 차트 높이 강제(미지정 시 spark 32 / full 200)
+    var height: CGFloat? = nil
+
+    private var chartHeight: CGFloat { height ?? (mode == .spark ? 32 : 200) }
 
     // 인덱스가 부여된 포인트
     private var points: [(index: Int, value: Double)] {
@@ -78,7 +82,7 @@ struct TrendChartView: View {
     var body: some View {
         if values.count < 2 {
             // 데이터 부족 시 레이아웃 높이만 유지
-            Color.clear.frame(height: mode == .spark ? 32 : 200)
+            Color.clear.frame(height: chartHeight)
         } else {
             chart
         }
@@ -144,32 +148,35 @@ struct TrendChartView: View {
                 }
             }
         }
-        .frame(height: mode == .spark ? 32 : 200)
+        .frame(height: chartHeight)
     }
 }
 
-/// 데이터 로드 전 표시하는 고정 크기 스켈레톤 카드 목록.
-/// 샘플 데이터 대신 이걸 보여줘 값 깜빡임·카드 리사이즈를 방지한다.
+/// 데이터 로드 전 표시하는 고정 크기 스켈레톤.
+/// 샘플 데이터 대신 이걸 보여줘 값 깜빡임·리사이즈를 방지한다.
 struct DashboardLoadingPlaceholder: View {
     @ObservedObject var theme: ThemeManager
     let cardHeights: [CGFloat]
     @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             ForEach(Array(cardHeights.enumerated()), id: \.offset) { _, h in
-                RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(theme.cardBackground)
                     .frame(height: h)
                     .overlay(
-                        RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
-                            .stroke(theme.cardBorderColor, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(theme.hairline, lineWidth: 0.5)
                     )
             }
         }
-        .padding(.horizontal, 20)
-        .opacity(pulse ? 0.45 : 0.85)
+        .padding(.horizontal, 16)
+        .opacity(pulse ? 0.5 : 0.9)
+        .accessibilityLabel(Text("Loading"))
         .onAppear {
+            guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
                 pulse = true
             }

@@ -36,86 +36,71 @@ struct MacroDashboardView: View {
         return Localization.shared
     }
     
+    private var kor: Bool { selectedLanguage == "KOR" }
+
     var body: some View {
-        ZStack {
-            theme.appBackground
-                .ignoresSafeArea()
-            
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Header
-                    VStack(alignment: .leading, spacing: 12) {
-                        // Top Row: App Name
-                        HStack(spacing: 12) {
-                            Text("Prospero")
-                                .font(.custom("Snell Roundhand", size: 28))
-                                .foregroundColor(theme.primaryText)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ScreenHeader(
+                    theme: theme,
+                    trailing: updatedTime.isEmpty ? "" : "\(localization.common("Updated")) \(updatedTime)"
+                )
 
-                            Spacer()
-                        }
-                        
-                        // Bottom Row: Updated Time
-                        HStack {
-                            Spacer()
-                            if !updatedTime.isEmpty {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "clock.fill")
-                                        .font(.system(size: 10))
-                                        .foregroundColor(theme.tertiaryText)
-                                    Text("\(localization.common("Updated")) \(updatedTime)")
-                                        .font(.system(size: 12))
-                                        .foregroundColor(theme.secondaryText)
-                                }
-                            }
-                        }
+                if isDataLoaded {
+                    // 금리
+                    SectionTitle(theme: theme, title: kor ? "금리" : "Rates")
+                        .padding(.top, 22)
+                        .padding(.bottom, 10)
+                    ReadingGroup(theme: theme) {
+                        row(dashboardData.interestRate, colorForInterestRate(dashboardData.interestRate.value))
+                        row(dashboardData.treasury10y, colorForTreasury(dashboardData.treasury10y.value))
+                        row(dashboardData.yieldSpread, colorForYieldSpread(dashboardData.yieldSpread.value))
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 20)
 
-                    // 헤더 아래 구분선
-                    Rectangle()
-                        .fill(Color.white.opacity(0.08))
-                        .frame(height: 0.5)
-                        .padding(.top, 12)
-
-                    // Macro Metric Cards
-                    if isDataLoaded {
-                        VStack(spacing: 12) {
-                            MacroMetricCard(metric: dashboardData.interestRate, valueColor: colorForInterestRate(dashboardData.interestRate.value), history: history(for: dashboardData.interestRate), theme: theme)
-                                .onTapGesture { selectedMacroMetric = dashboardData.interestRate }
-                            MacroMetricCard(metric: dashboardData.treasury10y, valueColor: colorForTreasury(dashboardData.treasury10y.value), history: history(for: dashboardData.treasury10y), theme: theme)
-                                .onTapGesture { selectedMacroMetric = dashboardData.treasury10y }
-                            MacroMetricCard(metric: dashboardData.cpi, valueColor: colorForCPI(dashboardData.cpi.value), history: history(for: dashboardData.cpi), theme: theme)
-                                .onTapGesture { selectedMacroMetric = dashboardData.cpi }
-                            MacroMetricCard(metric: dashboardData.m2, valueColor: colorForM2(dashboardData.m2.value), history: history(for: dashboardData.m2), theme: theme)
-                                .onTapGesture { selectedMacroMetric = dashboardData.m2 }
-                            MacroMetricCard(metric: dashboardData.unemployment, valueColor: colorForUnemployment(dashboardData.unemployment.value), history: history(for: dashboardData.unemployment), theme: theme)
-                                .onTapGesture { selectedMacroMetric = dashboardData.unemployment }
-                            MacroMetricCard(metric: dashboardData.dollarIndex, valueColor: colorForDollarIndex(dashboardData.dollarIndex.value), history: history(for: dashboardData.dollarIndex), theme: theme)
-                                .onTapGesture { selectedMacroMetric = dashboardData.dollarIndex }
-                            MacroMetricCard(metric: dashboardData.vix, valueColor: colorForVix(dashboardData.vix.value), history: history(for: dashboardData.vix), theme: theme)
-                                .onTapGesture { selectedMacroMetric = dashboardData.vix }
-                            MacroMetricCard(metric: dashboardData.oilPrice, valueColor: colorForOilPrice(dashboardData.oilPrice.value), history: history(for: dashboardData.oilPrice), theme: theme)
-                                .onTapGesture { selectedMacroMetric = dashboardData.oilPrice }
-                            MacroMetricCard(metric: dashboardData.yieldSpread, valueColor: colorForYieldSpread(dashboardData.yieldSpread.value), history: history(for: dashboardData.yieldSpread), theme: theme)
-                                .onTapGesture { selectedMacroMetric = dashboardData.yieldSpread }
-                            MacroMetricCard(metric: dashboardData.breakEvenInflation, valueColor: colorForBreakEvenInflation(dashboardData.breakEvenInflation.value), history: history(for: dashboardData.breakEvenInflation), theme: theme)
-                                .onTapGesture { selectedMacroMetric = dashboardData.breakEvenInflation }
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 24) // 마지막 카드와 탭바 사이 최소 여백
-                    } else if let error = errorMessage {
-                        Text("Error: \(error)")
-                            .foregroundColor(.red)
-                            .padding()
-                    } else {
-                        // 로드 전: 샘플 대신 고정 크기 스켈레톤(깜빡임·리사이즈 방지)
-                        DashboardLoadingPlaceholder(theme: theme, cardHeights: Array(repeating: 92, count: 10))
-                            .padding(.top, 8)
+                    // 물가
+                    SectionTitle(theme: theme, title: kor ? "물가" : "Inflation")
+                        .padding(.top, 32)
+                        .padding(.bottom, 10)
+                    ReadingGroup(theme: theme) {
+                        row(dashboardData.cpi, colorForCPI(dashboardData.cpi.value))
+                        row(dashboardData.breakEvenInflation, colorForBreakEvenInflation(dashboardData.breakEvenInflation.value))
+                        row(dashboardData.oilPrice, colorForOilPrice(dashboardData.oilPrice.value))
                     }
+
+                    // 경기·위험
+                    SectionTitle(theme: theme, title: kor ? "경기와 위험" : "Economy and risk")
+                        .padding(.top, 32)
+                        .padding(.bottom, 10)
+                    ReadingGroup(theme: theme) {
+                        row(dashboardData.m2, colorForM2(dashboardData.m2.value))
+                        row(dashboardData.unemployment, colorForUnemployment(dashboardData.unemployment.value))
+                        row(dashboardData.dollarIndex, colorForDollarIndex(dashboardData.dollarIndex.value))
+                        row(dashboardData.vix, colorForVix(dashboardData.vix.value))
+                    }
+
+                    // 상태 점 범례
+                    HStack(spacing: 14) {
+                        legendDot(theme.bull, kor ? "적정 범위" : "In healthy range")
+                        legendDot(theme.caution, kor ? "주의" : "Watch")
+                        legendDot(theme.bear, kor ? "벗어남" : "Out of range")
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 14)
+                    .padding(.bottom, 28) // 마지막 목록과 탭바 사이 여백
+                } else if let error = errorMessage {
+                    LoadErrorView(theme: theme, message: error) {
+                        Task { await loadMacroData() }
+                    }
+                    .padding(.top, 40)
+                } else {
+                    // 로드 전: 샘플 대신 고정 크기 스켈레톤(깜빡임·리사이즈 방지)
+                    DashboardLoadingPlaceholder(theme: theme, cardHeights: [300, 300, 400])
+                        .padding(.top, 52)
                 }
             }
         }
+        .scrollIndicators(.hidden)
+        .background(theme.appBackground.ignoresSafeArea())
         .onAppear {
             // 최초 진입(캐시 없음)에만 로드. 재진입 시엔 캐시 복원값을 그대로 유지(재로딩·값 변동 방지).
             if !isDataLoaded {
@@ -129,6 +114,21 @@ struct MacroDashboardView: View {
         }
     }
     
+    private func row(_ metric: MacroMetric, _ status: Color) -> MacroMetricCard {
+        MacroMetricCard(metric: metric, valueColor: status, history: history(for: metric), theme: theme) {
+            selectedMacroMetric = metric
+        }
+    }
+
+    private func legendDot(_ color: Color, _ label: String) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(label)
+                .font(PFont.micro)
+                .foregroundColor(theme.tertiaryText)
+        }
+    }
+
     // 지표 카드의 30일 실데이터 조회(없으면 nil → 카드가 스텁으로 폴백)
     private func history(for metric: MacroMetric) -> [Double]? {
         guard let key = IndicatorInterpreter.key(forTitle: metric.title) else { return nil }
@@ -399,88 +399,98 @@ struct MacroDashboardView: View {
 
     // MARK: - Color Helper Functions
 
+    /// ColorUtility의 정적 상태색을 테마별 신호색으로 바꾼다(라이트 테마 대비 확보).
+    private func themed(_ c: Color) -> Color {
+        if c == .successColor { return theme.bull }
+        if c == .warningColor { return theme.caution }
+        if c == .dangerColor { return theme.bear }
+        return theme.secondaryText
+    }
+
     private func colorForInterestRate(_ valueString: String) -> Color {
         guard let value = Double(valueString.replacingOccurrences(of: "%", with: "")) else {
-            return .white
+            return theme.secondaryText
         }
-        return ColorUtility.colorForInterestRate(value)
+        return themed(ColorUtility.colorForInterestRate(value))
     }
 
     private func colorForTreasury(_ valueString: String) -> Color {
         guard let value = Double(valueString.replacingOccurrences(of: "%", with: "")) else {
-            return .white
+            return theme.secondaryText
         }
-        return ColorUtility.colorForTreasury(value)
+        return themed(ColorUtility.colorForTreasury(value))
     }
 
     private func colorForCPI(_ valueString: String) -> Color {
         guard let value = Double(valueString.replacingOccurrences(of: "%", with: "")) else {
-            return .white
+            return theme.secondaryText
         }
-        return ColorUtility.colorForCPI(value)
+        return themed(ColorUtility.colorForCPI(value))
     }
 
     private func colorForM2(_ valueString: String) -> Color {
         // M2는 변화율이 들어오므로, 양수/음수로 판단
         let cleanValue = valueString.replacingOccurrences(of: ",", with: "")
         guard let value = Double(cleanValue) else {
-            return .white
+            return theme.secondaryText
         }
-        return ColorUtility.colorForM2(value)
+        return themed(ColorUtility.colorForM2(value))
     }
 
     private func colorForUnemployment(_ valueString: String) -> Color {
         guard let value = Double(valueString.replacingOccurrences(of: "%", with: "")) else {
-            return .white
+            return theme.secondaryText
         }
-        return ColorUtility.colorForUnemployment(value)
+        return themed(ColorUtility.colorForUnemployment(value))
     }
 
     private func colorForDollarIndex(_ valueString: String) -> Color {
         guard let value = Double(valueString) else {
-            return .white
+            return theme.secondaryText
         }
-        return ColorUtility.colorForDollarIndex(value)
+        return themed(ColorUtility.colorForDollarIndex(value))
     }
 
     // v3.0 신규 색상 함수들
     private func colorForVix(_ valueString: String) -> Color {
         guard let value = Double(valueString) else {
-            return .white
+            return theme.secondaryText
         }
-        return ColorUtility.colorForVix(value)
+        return themed(ColorUtility.colorForVix(value))
     }
 
     private func colorForOilPrice(_ valueString: String) -> Color {
         let cleanValue = valueString.replacingOccurrences(of: "$", with: "")
         guard let value = Double(cleanValue) else {
-            return .white
+            return theme.secondaryText
         }
-        return ColorUtility.colorForOilPrice(value)
+        return themed(ColorUtility.colorForOilPrice(value))
     }
 
     private func colorForYieldSpread(_ valueString: String) -> Color {
         let cleanValue = valueString.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "+"))
         guard let value = Double(cleanValue) else {
-            return .white
+            return theme.secondaryText
         }
-        return ColorUtility.colorForYieldSpread(value)
+        return themed(ColorUtility.colorForYieldSpread(value))
     }
 
     private func colorForBreakEvenInflation(_ valueString: String) -> Color {
         guard let value = Double(valueString.replacingOccurrences(of: "%", with: "")) else {
-            return .white
+            return theme.secondaryText
         }
-        return ColorUtility.colorForBreakEvenInflation(value)
+        return themed(ColorUtility.colorForBreakEvenInflation(value))
     }
 }
 
 // MARK: - Macro Metric Card
+/// 매크로 지표 한 줄 (ReadingRow 기반). valueColor는 값 옆 상태 점으로 표시.
 struct MacroMetricCard: View {
     let metric: MacroMetric
     let valueColor: Color
-    var history: [Double]? = nil   // 30일 실데이터(없으면 스텁)
+    var history: [Double]? = nil   // 실데이터(없으면 스텁)
     @ObservedObject var theme: ThemeManager
+    var action: () -> Void = {}
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
 
     private var localization: Localization {
@@ -498,7 +508,7 @@ struct MacroMetricCard: View {
         return IndicatorInterpreter.interpret(key, value: raw, trend: trend, language: selectedLanguage)
     }
 
-    // 30일 스파크라인 (실데이터 우선, 없으면 스텁)
+    // 스파크라인 (실데이터 우선, 없으면 스텁)
     private var sparkline: [Double]? {
         guard let key = IndicatorInterpreter.key(forTitle: metric.title),
               let raw = metric.rawValue else { return nil }
@@ -507,106 +517,16 @@ struct MacroMetricCard: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 16) {
-            // Icon placeholder
-            Circle()
-                .fill(theme.cardIconBackground)
-                .frame(width: 48, height: 48)
-                .overlay(
-                    Image(systemName: iconForMetric(metric.title))
-                        .font(.system(size: 20))
-                        .foregroundColor(valueColor)
-                )
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(localization.macroMetric(metric.title))
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(theme.primaryText)
-
-                Text(localization.macroMetric(metric.subtitle))
-                    .font(.system(size: 12))
-                    .foregroundColor(theme.secondaryText)
-            }
-
-            Spacer()
-
-            HStack(spacing: 4) {
-                Text(metric.value)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(valueColor)
-
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 10))
-                    .foregroundColor(theme.tertiaryText)
-            }
-            }
-
-            // 30일 추세 스파크라인 (실데이터 우선, 없으면 스텁)
-            if let spark = sparkline {
-                TrendChartView(values: spark, mode: .spark)
-            }
-
-            // 값 연동 1줄 해석 (오늘 값/방향의 의미)
-            if let interp = interpretation {
-                VStack(spacing: 8) {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.06))
-                        .frame(height: 0.5)
-                    HStack(spacing: 6) {
-                        Text(interp.sentiment.symbol)
-                            .font(.system(size: 12, weight: .bold))
-                        Text(interp.text)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundColor(interp.sentiment.color)
-                }
-            }
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
-                .fill(theme.cardBackground)
+        ReadingRow(
+            theme: theme,
+            title: localization.macroMetric(metric.title),
+            subtitle: localization.macroMetric(metric.subtitle),
+            value: metric.value,
+            statusColor: valueColor,
+            interpretation: interpretation,
+            spark: sparkline,
+            action: action
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
-                .stroke(theme.cardBorderColor, lineWidth: 1)
-        )
-        .shadow(
-            color: theme.cardShadow,
-            radius: 12,
-            x: 0,
-            y: 4
-        )
-    }
-    
-    private func iconForMetric(_ title: String) -> String {
-        switch title {
-        case "Interest Rate":
-            return "percent"
-        case "10Y Treasury":
-            return "chart.line.uptrend.xyaxis"
-        case "CPI":
-            return "chart.bar.fill"
-        case "M2 Money Supply":
-            return "dollarsign.circle.fill"
-        case "Unemployment":
-            return "person.2.fill"
-        case "Dollar Index":
-            return "dollarsign.square.fill"
-        case "VIX":  // v3.0 신규
-            return "bolt.fill"
-        case "Oil Price":  // v3.0 신규
-            return "drop.fill"
-        case "Yield Spread":  // v3.0 신규
-            return "arrow.up.arrow.down"
-        case "Break-Even Inflation":  // v3.0 신규
-            return "chart.line.downtrend.xyaxis"
-        default:
-            return "circle.fill"
-        }
     }
 }
 

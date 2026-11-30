@@ -61,139 +61,117 @@ struct CryptoDashboardView: View {
         )
     }
 
+    // MARK: - 크립토 탭 콘텐츠
+
+    private var cryptoContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ScreenHeader(
+                    theme: theme,
+                    trailing: updatedTime.isEmpty ? "" : "\(localization.common("Updated")) \(updatedTime)"
+                )
+
+                if isDataLoaded {
+                    // 히어로: BTC 가격 (카드 없이 배경 위에 직접)
+                    BitcoinHero(data: dashboardData.bitcoin, history: histories["btcPrice"], theme: theme) {
+                        selectedMetric = bitcoinMetric
+                    }
+                    .padding(.top, 18)
+
+                    // 시그니처: 공포탐욕 기압계
+                    FearGreedCard(data: dashboardData.fearGreed, history: histories["fearGreed"], theme: theme) {
+                        selectedMetric = fearGreedMetric
+                    }
+                    .padding(.top, 28)
+
+                    // 선물 시장 지표
+                    SectionTitle(theme: theme, title: kor ? "선물 시장" : "Futures market")
+                        .padding(.top, 36)
+                        .padding(.bottom, 10)
+                    ReadingGroup(theme: theme) {
+                        metricRow(dashboardData.openInterest)
+                        metricRow(dashboardData.longShortRatio)
+                        metricRow(dashboardData.fundingRate)
+                    }
+
+                    // 온체인 지표
+                    SectionTitle(theme: theme, title: kor ? "온체인" : "On-chain")
+                        .padding(.top, 32)
+                        .padding(.bottom, 10)
+                    ReadingGroup(theme: theme) {
+                        metricRow(dashboardData.mvrv)
+                        metricRow(dashboardData.activeAddresses)
+                    }
+                    .padding(.bottom, 28) // 마지막 목록과 탭바 사이 여백
+                } else if let error = errorMessage {
+                    LoadErrorView(theme: theme, message: error) {
+                        Task { await loadCryptoData() }
+                    }
+                    .padding(.top, 40)
+                } else {
+                    // 로드 전: 샘플 대신 고정 크기 스켈레톤(깜빡임·리사이즈 방지)
+                    DashboardLoadingPlaceholder(theme: theme, cardHeights: [150, 330, 300, 210])
+                        .padding(.top, 18)
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func metricRow(_ metric: CryptoMetric) -> MetricCard {
+        MetricCard(metric: metric, history: history(for: metric), theme: theme) {
+            selectedMetric = metric
+        }
+    }
+
     // 지표 카드의 30일 실데이터 조회(없으면 nil → 카드가 스텁으로 폴백)
     private func history(for metric: CryptoMetric) -> [Double]? {
         guard let key = IndicatorInterpreter.key(forTitle: metric.title) else { return nil }
         return histories[key.rawValue]
     }
 
+    private var kor: Bool { selectedLanguage == "KOR" }
+
     var body: some View {
-        ZStack {
-            theme.appBackground
-                .ignoresSafeArea()
-            
-            VStack(spacing: 0) {
-                // Tab Content
-                Group {
-                    switch selectedTab {
-                    case .crypto:
-                        // Crypto Dashboard Content
-                        ScrollView {
-                            VStack(spacing: 20) {
-                                // Header
-                                VStack(alignment: .leading, spacing: 12) {
-                                    // Top Row: App Name
-                                    HStack(spacing: 12) {
-                                        Text("Prospero")
-                                            .font(.custom("Snell Roundhand", size: 28))
-                                            .foregroundColor(theme.primaryText)
-
-                                        Spacer()
-                                    }
-                                    
-                                    // Bottom Row: Updated Time
-                                    HStack {
-                                        Spacer()
-                                        if !updatedTime.isEmpty {
-                                            HStack(spacing: 4) {
-                                                Image(systemName: "clock.fill")
-                                                    .font(.system(size: 10))
-                                                    .foregroundColor(theme.tertiaryText)
-                                                Text("\(localization.common("Updated")) \(updatedTime)")
-                                                    .font(.system(size: 12))
-                                                    .foregroundColor(theme.secondaryText)
-                                            }
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, 20)
-                                .padding(.top, 20)
-
-                                // 헤더 아래 구분선
-                                Rectangle()
-                                    .fill(Color.white.opacity(0.08))
-                                    .frame(height: 0.5)
-                                    .padding(.top, 12)
-
-                                if isDataLoaded {
-                                    // Bitcoin Card
-                                    BitcoinCard(data: dashboardData.bitcoin, fearGreed: dashboardData.fearGreed, history: histories["btcPrice"], theme: theme)
-                                        .padding(.horizontal, 20)
-                                        .onTapGesture {
-                                            selectedMetric = bitcoinMetric
-                                        }
-
-                                    // Fear & Greed Index Card
-                                    FearGreedCard(data: dashboardData.fearGreed, history: histories["fearGreed"], theme: theme)
-                                        .padding(.horizontal, 20)
-                                        .onTapGesture {
-                                            selectedMetric = fearGreedMetric
-                                        }
-
-                                    // Small Metric Cards
-                                    VStack(spacing: 12) {
-                                        MetricCard(metric: dashboardData.openInterest, history: history(for: dashboardData.openInterest), theme: theme)
-                                            .onTapGesture {
-                                                selectedMetric = dashboardData.openInterest
-                                            }
-                                        MetricCard(metric: dashboardData.longShortRatio, history: history(for: dashboardData.longShortRatio), theme: theme)
-                                            .onTapGesture {
-                                                selectedMetric = dashboardData.longShortRatio
-                                            }
-                                        MetricCard(metric: dashboardData.mvrv, history: history(for: dashboardData.mvrv), theme: theme)
-                                            .onTapGesture {
-                                                selectedMetric = dashboardData.mvrv
-                                            }
-                                        MetricCard(metric: dashboardData.fundingRate, history: history(for: dashboardData.fundingRate), theme: theme)
-                                            .onTapGesture {
-                                                selectedMetric = dashboardData.fundingRate
-                                            }
-                                        MetricCard(metric: dashboardData.activeAddresses, history: history(for: dashboardData.activeAddresses), theme: theme)
-                                            .onTapGesture {
-                                                selectedMetric = dashboardData.activeAddresses
-                                            }
-                                    }
-                                    .padding(.horizontal, 20)
-                                    .padding(.bottom, 24) // 마지막 카드와 탭바 사이 최소 여백
-                                } else if let error = errorMessage {
-                                    Text("Error: \(error)")
-                                        .foregroundColor(.red)
-                                        .padding()
-                                } else {
-                                    // 로드 전: 샘플 대신 고정 크기 스켈레톤(깜빡임·리사이즈 방지)
-                                    DashboardLoadingPlaceholder(theme: theme, cardHeights: [150, 132, 96, 96, 96, 96, 96])
-                                        .padding(.top, 8)
-                                }
-                            }
-                        }
-                    case .macro:
-                        // Macro Dashboard View
-                        MacroDashboardView()
-                    case .ai:
-                        // AI 데이터 분석
-                        AIView()
-                    case .settings:
-                        // Settings View
-                        SettingsView()
-                    }
+        VStack(spacing: 0) {
+            // Tab Content
+            Group {
+                switch selectedTab {
+                case .crypto:
+                    cryptoContent
+                case .macro:
+                    MacroDashboardView()
+                case .ai:
+                    AIView()
+                case .settings:
+                    SettingsView()
                 }
-                
-                // Bottom Tab Bar (화면 하단에 고정)
-                BottomTabBar(selectedTab: $selectedTab, theme: theme, onAITap: {
-                    // 광고 노출/전환 시간 동안 AI 데이터를 미리 로드해 진입 시 즉시 표시
-                    AIView.prefetchIntoCache()
-                    // 마지막 광고 노출 후 2시간이 지났으면 리워드 광고 표시, 아니면 바로 진입
-                    if RewardedAdManager.shared.shouldShowAd() {
-                        RewardedAdManager.shared.showAd(
-                            onFinish: { selectedTab = .ai },
-                            onAdNotReady: { selectedTab = .ai }
-                        )
-                    } else {
-                        selectedTab = .ai
-                    }
-                })
             }
+            .frame(maxHeight: .infinity)
+            // 상태 표시줄 영역을 배경색으로 덮어 스크롤된 콘텐츠가 시계 아래로 비치지 않게 한다
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear
+                    .frame(height: 0)
+                    .background(theme.appBackground.ignoresSafeArea(edges: .top))
+            }
+
+            // Bottom Tab Bar (화면 하단에 고정)
+            BottomTabBar(selectedTab: $selectedTab, theme: theme, onAITap: {
+                // 광고 노출/전환 시간 동안 AI 데이터를 미리 로드해 진입 시 즉시 표시
+                AIView.prefetchIntoCache()
+                // 마지막 광고 노출 후 2시간이 지났으면 리워드 광고 표시, 아니면 바로 진입
+                if RewardedAdManager.shared.shouldShowAd() {
+                    RewardedAdManager.shared.showAd(
+                        onFinish: { selectedTab = .ai },
+                        onAdNotReady: { selectedTab = .ai }
+                    )
+                } else {
+                    selectedTab = .ai
+                }
+            })
         }
+        .background(theme.appBackground.ignoresSafeArea())
+        .preferredColorScheme(theme.theme == .dark ? .dark : .light)
         .task {
             // 초기 시간 설정
             let timeFormatter = DateFormatter()
@@ -530,13 +508,16 @@ struct CryptoDashboardView: View {
     }
 }
 
-// MARK: - Bitcoin Card
-struct BitcoinCard: View {
+// MARK: - Bitcoin Hero
+/// BTC 가격 히어로. 카드 없이 배경 위에 큰 세리프 숫자로 놓는다. 센트는 작게 내려 정수부를 강조.
+struct BitcoinHero: View {
     let data: BitcoinData
-    let fearGreed: FearGreedData?
     var history: [Double]? = nil   // 30일 가격 실데이터(없으면 스텁)
     @ObservedObject var theme: ThemeManager
+    let action: () -> Void
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
+
+    private var kor: Bool { selectedLanguage == "KOR" }
 
     // 실데이터 우선, 없으면 스텁
     private var priceHistory: [Double] {
@@ -544,441 +525,198 @@ struct BitcoinCard: View {
         return CryptoHistoryProvider.history(for: .btcPrice, current: data.price, days: 30)
     }
 
-    private var localization: Localization {
-        Localization.shared.language = selectedLanguage
-        return Localization.shared
+    private var priceParts: (whole: String, cents: String) {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.groupingSeparator = ","
+        f.maximumFractionDigits = 2
+        f.minimumFractionDigits = 2
+        let s = f.string(from: NSNumber(value: data.price)) ?? "\(data.price)"
+        let parts = s.split(separator: ".", maxSplits: 1)
+        return (String(parts.first ?? ""), parts.count > 1 ? "." + parts[1] : "")
+    }
+
+    private var changeColor: Color {
+        if data.change24h > 0 { return theme.bull }
+        if data.change24h < 0 { return theme.bear }
+        return theme.secondaryText
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            // Header
-            HStack {
-                // Bitcoin Icon placeholder
-                Circle()
-                    .fill(Color.accentColor.opacity(0.2))
-                    .frame(width: 40, height: 40)
-                    .overlay(
-                        Text("B")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundColor(.accentColor)
-                    )
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(kor ? "비트코인" : "Bitcoin")
+                    .font(PFont.label)
+                    .foregroundColor(theme.secondaryText)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(localization.cryptoMetric("Bitcoin (BTC)"))
-                        .font(.system(size: 16, weight: .semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text("$")
+                        .font(PFont.reading(28))
+                        .foregroundColor(theme.secondaryText)
+                        .padding(.trailing, 2)
+                    Text(priceParts.whole)
+                        .font(PFont.reading(52))
                         .foregroundColor(theme.primaryText)
+                    Text(priceParts.cents)
+                        .font(PFont.reading(24))
+                        .foregroundColor(theme.secondaryText)
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
 
-                Spacer()
-            }
-
-            // Price & Fear Greed Badge
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("$\(formatPrice(data.price))")
-                        .font(.system(size: 32, weight: .bold))
-                        .foregroundColor(theme.primaryText)
-
-                    HStack(spacing: 4) {
-                        Image(systemName: data.change24h >= 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
-                            .font(.system(size: 12))
-                            .foregroundColor(ColorUtility.colorForCryptoChange(data.change24h))
-                        Text("\(String(format: "%.2f", abs(data.change24h)))%")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(ColorUtility.colorForCryptoChange(data.change24h))
-                    }
-                }
-
-                // 30일 가격 추세 스파크라인 (실데이터 우선, 없으면 스텁)
-                TrendChartView(values: priceHistory, mode: .spark)
-                    .padding(.top, 4)
-
-                // 공포탐욕 지수 미니 배지
-                if let fearGreed = fearGreed {
-                    let badgeColor = fearGreedColor(fearGreed.value)
-                    HStack {
-                        Spacer()
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(badgeColor)
-                                .frame(width: 6, height: 6)
-                            Text("\(fearGreed.value) \(fearGreed.label)")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundColor(badgeColor)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(badgeColor.opacity(0.15))
-                        )
-                    }
-                }
-            }
-        }
-        .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .fill(theme.cardBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .stroke(theme.cardBorderColor, lineWidth: 1)
-        )
-        .shadow(
-            color: theme.cardShadow,
-            radius: 12,
-            x: 0,
-            y: 4
-        )
-    }
-
-    private func fearGreedColor(_ value: Int) -> Color {
-        switch value {
-        case 0...20:
-            return .dangerColor  // 극도의 공포 (빨강)
-        case 21...40:
-            return .warningColor  // 공포 (주황)
-        case 41...60:
-            return .yellow  // 중립 (노랑)
-        case 61...80:
-            return .successColor.opacity(0.7)  // 탐욕 (연두)
-        case 81...100:
-            return .successColor  // 극도의 탐욕 (초록)
-        default:
-            return theme.primaryText
-        }
-    }
-
-    private func formatPrice(_ price: Double) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.groupingSeparator = ","
-        formatter.maximumFractionDigits = 2
-        formatter.minimumFractionDigits = 2
-        return formatter.string(from: NSNumber(value: price)) ?? "\(price)"
-    }
-}
-
-// MARK: - Chart View Placeholder
-struct ChartView: View {
-    var body: some View {
-        ZStack {
-            // Simple upward trending line
-            Path { path in
-                path.move(to: CGPoint(x: 0, y: 50))
-                path.addLine(to: CGPoint(x: 30, y: 45))
-                path.addLine(to: CGPoint(x: 60, y: 35))
-                path.addLine(to: CGPoint(x: 90, y: 25))
-                path.addLine(to: CGPoint(x: 120, y: 15))
-            }
-            .stroke(Color.green, lineWidth: 2)
-        }
-    }
-}
-
-// MARK: - Metric Row
-struct MetricRow: View {
-    @ObservedObject var theme: ThemeManager
-    let label: String
-    let value: String
-    var isPositive: Bool? = nil
-    
-    var body: some View {
-        HStack {
-            Text(label)
-                .font(.system(size: 14))
-                .foregroundColor(theme.secondaryText)
-            
-            Spacer()
-            
-            HStack(spacing: 4) {
-                if let isPositive = isPositive {
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 10))
+                HStack(spacing: 6) {
+                    Image(systemName: data.change24h >= 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
+                        .font(.system(size: 9))
+                    Text("\(String(format: "%.2f", abs(data.change24h)))%")
+                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                    Text(kor ? "전일 대비" : "since previous day")
+                        .font(PFont.caption)
                         .foregroundColor(theme.tertiaryText)
                 }
-                Text(value)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(isPositive == true ? .green : theme.primaryText)
+                .foregroundColor(changeColor)
+
+                // 30일 가격 추세 (실데이터 우선, 없으면 스텁)
+                TrendChartView(values: priceHistory, mode: .spark, height: 64)
+                    .padding(.top, 14)
+                    .accessibilityHidden(true)
+
+                HStack {
+                    Text(kor ? "30일 전" : "30 days ago")
+                    Spacer()
+                    Text(kor ? "오늘" : "Today")
+                }
+                .font(PFont.micro)
+                .foregroundColor(theme.tertiaryText)
             }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(PressableStyle(theme: theme))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(Text(kor ? "차트와 설명 열기" : "Opens chart and explanation"))
     }
 }
 
 // MARK: - Fear & Greed Card
+/// 앱의 시그니처: 공포탐욕 지수를 반원 기압계로 보여준다.
 struct FearGreedCard: View {
     let data: FearGreedData
     var history: [Double]? = nil   // 30일 지수 실데이터(없으면 스텁)
     @ObservedObject var theme: ThemeManager
+    var action: () -> Void = {}
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
+
+    private var kor: Bool { selectedLanguage == "KOR" }
 
     // 실데이터 우선, 없으면 스텁
     private var indexHistory: [Double] {
         if let history, history.count >= 2 { return history }
         return CryptoHistoryProvider.history(for: .fearGreed, current: Double(data.value), days: 30)
     }
-    
+
     private var localization: Localization {
         Localization.shared.language = selectedLanguage
         return Localization.shared
     }
-    
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(localization.cryptoMetric("Fear & Greed Index"))
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(theme.primaryText)
+        let tone = theme.fearGreedColor(data.value)
+        let interp = IndicatorInterpreter.interpret(.fearGreed, value: Double(data.value), trend: .flat, language: selectedLanguage)
 
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(data.value)")
-                    .font(.system(size: 36, weight: .bold))
-                    .foregroundColor(colorForFearGreed(data.value))
-
-                Text(localization.cryptoMetric(data.label))
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(colorForFearGreed(data.value))
-            }
-
-            // Fear & Greed Scale
-            VStack(spacing: 8) {
-                // Scale bar
-                GeometryReader { geometry in
-                    ZStack(alignment: .leading) {
-                        // Background gradient
-                        HStack(spacing: 0) {
-                            Rectangle()
-                                .fill(Color.dangerColor)
-                                .frame(width: geometry.size.width * 0.2)
-                            Rectangle()
-                                .fill(Color.warningColor)
-                                .frame(width: geometry.size.width * 0.2)
-                            Rectangle()
-                                .fill(Color.yellow)
-                                .frame(width: geometry.size.width * 0.2)
-                            Rectangle()
-                                .fill(Color.successColor.opacity(0.7))
-                                .frame(width: geometry.size.width * 0.2)
-                            Rectangle()
-                                .fill(Color.successColor)
-                                .frame(width: geometry.size.width * 0.2)
-                        }
-                        .cornerRadius(4)
-
-                        // Indicator (dark dot for light theme, white for dark)
-                        Circle()
-                            .fill(theme.theme == .dark ? Color.white : Color(white: 0.25))
-                            .frame(width: 14, height: 14)
-                            .overlay(
-                                Circle()
-                                    .stroke(Color.white.opacity(0.5), lineWidth: 1.5)
-                            )
-                            .offset(x: geometry.size.width * CGFloat(data.value) / 100 - 7)
-                    }
-                }
-                .frame(height: 8)
-
-                // Labels
+        Button(action: action) {
+            VStack(spacing: 0) {
                 HStack {
-                    Text(localization.cryptoMetric("Extreme\nFear"))
-                        .font(.system(size: 10))
-                        .foregroundColor(theme.secondaryText)
-                        .multilineTextAlignment(.center)
+                    Text(localization.cryptoMetric("Fear & Greed Index"))
+                        .font(PFont.sectionTitle)
+                        .foregroundColor(theme.primaryText)
                     Spacer()
-                    Text(localization.cryptoMetric("Fear"))
-                        .font(.system(size: 10))
-                        .foregroundColor(theme.secondaryText)
-                    Spacer()
-                    Text(localization.cryptoMetric("Neutral"))
-                        .font(.system(size: 10))
-                        .foregroundColor(theme.secondaryText)
-                    Spacer()
-                    Text(localization.cryptoMetric("Greed"))
-                        .font(.system(size: 10))
-                        .foregroundColor(theme.secondaryText)
-                    Spacer()
-                    Text(localization.cryptoMetric("Extreme\nGreed"))
-                        .font(.system(size: 10))
-                        .foregroundColor(theme.secondaryText)
-                        .multilineTextAlignment(.center)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(theme.tertiaryText)
                 }
+
+                BarometerDial(theme: theme, value: Double(data.value), zones: theme.fearGreedZones)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 18)
+
+                Text("\(data.value)")
+                    .font(PFont.reading(56))
+                    .foregroundColor(theme.primaryText)
+                    .padding(.top, 2)
+                Text(localization.cryptoMetric(data.label))
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(tone)
+
+                // 값 연동 1줄 해석
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: interp.sentiment.systemImage)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(tone)
+                    Text(interp.text)
+                        .font(PFont.label)
+                        .foregroundColor(theme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .multilineTextAlignment(.center)
+                .padding(.top, 10)
+
+                // 30일 추세
+                VStack(spacing: 6) {
+                    TrendChartView(values: indexHistory, mode: .spark, yDomainOverride: 0...100)
+                        .accessibilityHidden(true)
+                    HStack {
+                        Text(kor ? "30일 추세" : "30-day trend")
+                        Spacer()
+                        Text(kor ? "오늘" : "Today")
+                    }
+                    .font(PFont.micro)
+                    .foregroundColor(theme.tertiaryText)
+                }
+                .padding(.top, 20)
             }
-
-            // 30일 추세 스파크라인 (실데이터 우선, 없으면 스텁)
-            TrendChartView(values: indexHistory, mode: .spark)
-
-            // 값 연동 1줄 해석
-            let interp = IndicatorInterpreter.interpret(.fearGreed, value: Double(data.value), trend: .flat, language: selectedLanguage)
-            HStack(spacing: 6) {
-                Text(interp.sentiment.symbol)
-                    .font(.system(size: 12, weight: .bold))
-                Text(interp.text)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .foregroundColor(interp.sentiment.color)
-            .padding(.top, 2)
+            .padding(20)
+            .contentShape(Rectangle())
         }
-        .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .fill(theme.cardBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .stroke(theme.cardBorderColor, lineWidth: 1)
-        )
-        .shadow(
-            color: theme.cardShadow,
-            radius: 12,
-            x: 0,
-            y: 4
-        )
-    }
-
-    // 공포탐욕지수에 따른 색깔
-    private func colorForFearGreed(_ value: Int) -> Color {
-        switch value {
-        case 0...20:
-            return .dangerColor  // 극도의 공포 (빨강)
-        case 21...40:
-            return .warningColor  // 공포 (주황)
-        case 41...60:
-            return .yellow  // 중립 (노랑)
-        case 61...80:
-            return .successColor.opacity(0.7)  // 탐욕 (연두)
-        case 81...100:
-            return .successColor  // 극도의 탐욕 (초록)
-        default:
-            return theme.primaryText
-        }
+        .buttonStyle(PressableStyle(theme: theme, radius: 24))
+        .surface(theme, radius: 24)
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("\(localization.cryptoMetric("Fear & Greed Index")) \(data.value), \(localization.cryptoMetric(data.label))"))
     }
 }
 
 // MARK: - Metric Card
+/// 크립토 지표 한 줄 (ReadingRow 기반)
 struct MetricCard: View {
     let metric: CryptoMetric
     var history: [Double]? = nil   // 30일 실데이터(없으면 스텁)
     @ObservedObject var theme: ThemeManager
+    var action: () -> Void = {}
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
-    
+
     private var localization: Localization {
         Localization.shared.language = selectedLanguage
         return Localization.shared
     }
-    
+
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 16) {
-                // Icon placeholder
-                Circle()
-                    .fill(theme.cardIconBackground)
-                    .frame(width: 48, height: 48)
-                    .overlay(
-                        Image(systemName: iconForMetric(metric.title))
-                            .font(.system(size: 20))
-                            .foregroundColor(colorForMetricIcon(metric.title, metric.change, metric.changeIsPositive, metric.barProgress))
-                    )
+        // 값과 단위 분리 (예: "94762.48M BTC" → "94762.48M" + "BTC")
+        let valueParts = metric.value.split(separator: " ", maxSplits: 1)
+        let numberPart = String(valueParts.first ?? "")
+        let unitPart = valueParts.count > 1 ? String(valueParts.last ?? "") : ""
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(localization.cryptoMetric(metric.title))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(theme.primaryText)
-
-                    Text(localization.cryptoMetric(metric.subtitle))
-                        .font(.system(size: 12))
-                        .foregroundColor(theme.secondaryText)
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 4) {
-                    // 값과 단위 분리 (예: "94762.48M BTC" → "94762.48M" + "BTC")
-                    let valueParts = metric.value.split(separator: " ", maxSplits: 1)
-                    let numberPart = String(valueParts.first ?? "")
-                    let unitPart = valueParts.count > 1 ? String(valueParts.last ?? "") : ""
-
-                    // 위: 숫자와 화살표
-                    HStack(spacing: 4) {
-                        Text(numberPart)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(theme.primaryText)
-
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 10))
-                            .foregroundColor(theme.tertiaryText)
-                    }
-
-                    // 아래: 단위와 변화율
-                    HStack(spacing: 8) {
-                        if !unitPart.isEmpty {
-                            Text(unitPart)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(theme.secondaryText)
-                        }
-
-                        if let change = metric.change {
-                            Text(change)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(colorForChangeValue(change, isPositive: metric.changeIsPositive ?? (change.contains("+") || change.contains("▲"))))
-                        }
-                    }
-                }
-            }
-
-            // 30일 추세 스파크라인 (매핑된 지표) — 없으면 기존 진행 바
-            if let spark = sparkline {
-                TrendChartView(values: spark, mode: .spark)
-            } else if let barProgress = metric.barProgress {
-                GeometryReader { geometry in
-                    ZStack(alignment: .leading) {
-                        // 배경 바
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(Color.white.opacity(0.08))
-
-                        // 진행 바
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(colorForBarProgress(metric.title, barProgress))
-                            .frame(width: geometry.size.width * barProgress)
-                    }
-                }
-                .frame(height: 3)
-            }
-
-            // 값 연동 1줄 해석 (오늘 값/방향의 의미)
-            if let interp = interpretation {
-                VStack(spacing: 8) {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.06))
-                        .frame(height: 0.5)
-
-                    HStack(spacing: 6) {
-                        Text(interp.sentiment.symbol)
-                            .font(.system(size: 12, weight: .bold))
-                        Text(interp.text)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundColor(interp.sentiment.color)
-                }
-            }
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
-                .fill(theme.cardBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
-                .stroke(theme.cardBorderColor, lineWidth: 1)
-        )
-        .shadow(
-            color: theme.cardShadow,
-            radius: 12,
-            x: 0,
-            y: 4
+        ReadingRow(
+            theme: theme,
+            title: localization.cryptoMetric(metric.title),
+            subtitle: localization.cryptoMetric(metric.subtitle),
+            value: numberPart,
+            unit: unitPart,
+            change: metric.change,
+            changeColor: metric.changeIsPositive.map { $0 ? theme.bull : theme.bear },
+            interpretation: interpretation,
+            spark: sparkline,
+            action: action
         )
     }
 
@@ -999,87 +737,42 @@ struct MetricCard: View {
         if let history, history.count >= 2 { return history }
         return CryptoHistoryProvider.history(for: key, current: raw, days: 30)
     }
+}
 
-    private func colorForChangeValue(_ changeString: String, isPositive: Bool) -> Color {
-        // changeString 예: "▲ +6.7%", "▼ -2.1%"
-        let cleanValue = changeString
-            .replacingOccurrences(of: "▲", with: "")
-            .replacingOccurrences(of: "▼", with: "")
-            .replacingOccurrences(of: "+", with: "")
-            .replacingOccurrences(of: "%", with: "")
-            .trimmingCharacters(in: .whitespaces)
+// MARK: - Load Error
+/// 데이터 로드 실패 시: 무엇이 잘못됐는지 + 다시 시도
+struct LoadErrorView: View {
+    @ObservedObject var theme: ThemeManager
+    let message: String
+    let retry: () -> Void
+    @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
 
-        if let percentage = Double(cleanValue) {
-            let signedPercentage = isPositive ? percentage : -percentage
-            return ColorUtility.colorForCryptoChange(signedPercentage)
+    private var kor: Bool { selectedLanguage == "KOR" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(kor ? "오늘의 지표를 불러오지 못했어요" : "Today's readings didn't load")
+                .font(PFont.sectionTitle)
+                .foregroundColor(theme.primaryText)
+            Text(kor ? "인터넷 연결을 확인한 뒤 다시 시도해 주세요." : "Check your connection, then try again.")
+                .font(PFont.body)
+                .foregroundColor(theme.secondaryText)
+            Text(message)
+                .font(PFont.caption)
+                .foregroundColor(theme.tertiaryText)
+                .padding(.top, 2)
+            Button(action: retry) {
+                Text(kor ? "다시 시도" : "Try again")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(theme.appBackground)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 11)
+                    .background(Capsule().fill(theme.accent))
+            }
+            .padding(.top, 8)
         }
-
-        return isPositive ? .successColor : .dangerColor
-    }
-
-    private func iconForMetric(_ title: String) -> String {
-        switch title {
-        case "Open Interest":
-            return "chart.line.uptrend.xyaxis"
-        case "Long/Short Ratio":
-            return "arrow.left.arrow.right"
-        case "MVRV":
-            return "chart.bar.fill"
-        case "Funding Rate":
-            return "percent"
-        case "Active Addresses":
-            return "network"
-        default:
-            return "circle.fill"
-        }
-    }
-
-    private func colorForMetricIcon(_ title: String, _ change: String?, _ changeIsPositive: Bool?, _ barProgress: Double?) -> Color {
-        switch title {
-        case "Open Interest":
-            if let progress = barProgress {
-                return progress >= 0.5 ? .successColor : .warningColor
-            }
-            return .blue
-        case "Long/Short Ratio":
-            if let progress = barProgress {
-                return progress >= 0.5 ? .successColor : .dangerColor
-            }
-            return .blue
-        case "MVRV":
-            if let progress = barProgress {
-                return progress >= 0.5 ? .successColor : .warningColor
-            }
-            return .blue
-        case "Funding Rate":
-            // 펀딩비: 음수(숏 우위) = 좋음 = 초록색
-            if let change = change {
-                let isNegative = change.contains("▼") || change.contains("-")
-                return isNegative ? .successColor : .dangerColor
-            }
-            return .blue
-        case "Active Addresses":
-            // 활성주소: 상승 = 좋음
-            if let isPositive = changeIsPositive {
-                return isPositive ? .successColor : .warningColor
-            }
-            return .blue
-        default:
-            return .blue
-        }
-    }
-
-    private func colorForBarProgress(_ title: String, _ progress: Double) -> Color {
-        switch title {
-        case "Open Interest":
-            // Open Interest: 상승/하락 표시 (0.5 기준)
-            return progress >= 0.5 ? .successColor : .warningColor
-        case "Long/Short Ratio":
-            // Long/Short Ratio: 롱/숏 분포 표시 (0.5 기준)
-            return progress >= 0.5 ? .successColor : .dangerColor
-        default:
-            return .blue
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 22)
     }
 }
 
@@ -1089,15 +782,16 @@ struct BottomTabBar: View {
     @ObservedObject var theme: ThemeManager
     var onAITap: (() -> Void)? = nil
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
-    
+
     private var localization: Localization {
         Localization.shared.language = selectedLanguage
         return Localization.shared
     }
-    
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(TabItem.allCases, id: \.self) { tab in
+                let isSelected = selectedTab == tab
                 Button(action: {
                     if tab == .ai, let onAITap = onAITap {
                         onAITap()
@@ -1105,45 +799,40 @@ struct BottomTabBar: View {
                         selectedTab = tab
                     }
                 }) {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 4) {
                         Image(systemName: iconForTab(tab))
-                            .font(.system(size: 21))
-                            .foregroundColor(selectedTab == tab ? .green : theme.secondaryText)
-
+                            .font(.system(size: 20, weight: isSelected ? .semibold : .regular))
+                            .symbolVariant(isSelected ? .fill : .none)
+                            .frame(height: 24)
                         Text(localization.dashboard(tab.rawValue))
-                            .font(.system(size: 13.5, weight: selectedTab == tab ? .semibold : .regular))
-                            .foregroundColor(selectedTab == tab ? .green : theme.secondaryText)
+                            .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
                     }
+                    .foregroundColor(isSelected ? theme.accent : theme.tertiaryText)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8.4)
+                    .padding(.top, 10)
+                    .padding(.bottom, 4)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 16.8)
-        .padding(.bottom, 0)
+        .padding(.horizontal, 12)
         .background(
-            Rectangle()
-                .fill(theme.tabBarBackground)
+            theme.tabBarBackground
+                .overlay(alignment: .top) {
+                    Rectangle().fill(theme.hairline).frame(height: 0.5)
+                }
+                .ignoresSafeArea(edges: .bottom)
         )
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color.white.opacity(0.1))
-                .frame(height: 0.5)
-        }
-        .ignoresSafeArea(edges: .bottom)
     }
-    
+
     private func iconForTab(_ tab: TabItem) -> String {
         switch tab {
-        case .crypto:
-            return "target"
-        case .macro:
-            return "chart.bar.fill"
-        case .ai:
-            return "sparkles"
-        case .settings:
-            return "gearshape.fill"
+        case .crypto: return "bitcoinsign.circle"
+        case .macro: return "globe.americas"
+        case .ai: return "gauge.with.needle"
+        case .settings: return "gearshape"
         }
     }
 }

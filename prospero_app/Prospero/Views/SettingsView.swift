@@ -23,55 +23,43 @@ struct SettingsView: View {
         selectedLanguage == "KOR" ? theme.theme.displayNameKOR : theme.theme.displayName
     }
     
+    private var kor: Bool { selectedLanguage == "KOR" }
+
     var body: some View {
-        ZStack {
-            theme.appBackground
-                .ignoresSafeArea()
-            
-            ScrollView {
-                VStack(spacing: 0) {
-                    // Header
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 12) {
-                            Text("Prospero")
-                                .font(.custom("Snell Roundhand", size: 28))
-                                .foregroundColor(theme.primaryText)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ScreenHeader(theme: theme)
 
-                            Spacer()
-                        }
+                SectionTitle(theme: theme, title: kor ? "화면" : "Display")
+                    .padding(.top, 22)
+                    .padding(.bottom, 10)
+
+                SettingsSection(theme: theme) {
+                    SettingsRow(theme: theme, icon: "circle.lefthalf.filled", title: localization.settings("Theme"), value: themeDisplayValue) {
+                        showThemeSelection = true
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 20)
-                    .padding(.bottom, 20)
-
-                    // 헤더 아래 구분선
-                    Rectangle()
-                        .fill(Color.white.opacity(0.08))
-                        .frame(height: 0.5)
-                        .padding(.bottom, 20)
-
-                    VStack(spacing: 0) {
-                        // Theme Section
-                        SettingsSection(theme: theme) {
-                            SettingsRow(theme: theme, icon: "paintbrush.fill", title: localization.settings("Theme"), value: themeDisplayValue) {
-                                showThemeSelection = true
-                            }
-                        }
-                        
-                        // Language Section
-                        SettingsSection(theme: theme) {
-                            SettingsRow(theme: theme, icon: "globe", title: localization.settings("Language"), value: localization.settings(selectedLanguage)) {
-                                showLanguageSelection = true
-                            }
-                        }
+                    SettingsRow(theme: theme, icon: "globe", title: localization.settings("Language"), value: localization.settings(selectedLanguage)) {
+                        showLanguageSelection = true
                     }
-                    .padding(.top, 20)
-                    .padding(.bottom, 100)
                 }
+
+                // 데이터 갱신 안내
+                Text(kor ? "지표는 매일 오후 1시(KST, UTC 04:00)에 갱신되고, AI 분석은 5분 뒤에 준비돼요."
+                         : "Readings refresh daily at 04:00 UTC. The AI analysis is ready five minutes later.")
+                    .font(PFont.caption)
+                    .foregroundColor(theme.tertiaryText)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 12)
+                    .padding(.bottom, 28)
             }
         }
+        .scrollIndicators(.hidden)
+        .background(theme.appBackground.ignoresSafeArea())
         .sheet(isPresented: $showLanguageSelection) {
             LanguageSelectionView(selectedLanguage: $selectedLanguage)
+                .environmentObject(theme)
         }
         .sheet(isPresented: $showThemeSelection) {
             ThemeSelectionView(theme: theme)
@@ -80,25 +68,18 @@ struct SettingsView: View {
 }
 
 // MARK: - Settings Section
+/// 행들을 하나의 표면으로 묶고 사이에 구분선을 넣는다.
 struct SettingsSection<Content: View>: View {
     @ObservedObject var theme: ThemeManager
     let content: Content
-    
+
     init(theme: ThemeManager, @ViewBuilder content: () -> Content) {
         self.theme = theme
         self.content = content()
     }
-    
+
     var body: some View {
-        VStack(spacing: 0) {
-            content
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(theme.cardBackground)
-        )
-        .padding(.horizontal, 20)
-        .padding(.bottom, 20)
+        ReadingGroup(theme: theme) { content }
     }
 }
 
@@ -109,7 +90,7 @@ struct SettingsRow: View {
     let title: String
     let value: String?
     let action: () -> Void
-    
+
     init(theme: ThemeManager, icon: String, title: String, value: String? = nil, action: @escaping () -> Void) {
         self.theme = theme
         self.icon = icon
@@ -117,34 +98,36 @@ struct SettingsRow: View {
         self.value = value
         self.action = action
     }
-    
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 Image(systemName: icon)
-                    .font(.system(size: 20))
+                    .font(.system(size: 17))
                     .foregroundColor(theme.secondaryText)
                     .frame(width: 24)
-                
+
                 Text(title)
-                    .font(.system(size: 16))
+                    .font(PFont.rowTitle)
                     .foregroundColor(theme.primaryText)
-                
+
                 Spacer()
-                
+
                 if let value = value {
                     Text(value)
-                        .font(.system(size: 16))
+                        .font(PFont.body)
                         .foregroundColor(theme.secondaryText)
                 }
-                
+
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(theme.quaternaryText)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(theme.tertiaryText)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 15)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(PressableStyle(theme: theme))
     }
 }
 
@@ -182,15 +165,18 @@ struct ThemeSelectionView: View {
             }
             .navigationTitle(localization.settings("Theme"))
             .navigationBarTitleDisplayMode(.inline)
+            .scrollContentBackground(.hidden)
+            .background(theme.appBackground)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(localization.common("Done")) {
                         dismiss()
                     }
-                    .foregroundColor(.blue)
                 }
             }
         }
+        .tint(theme.accent)
+        .preferredColorScheme(theme.theme == .dark ? .dark : .light)
     }
 }
 
@@ -213,7 +199,7 @@ struct ThemeOptionRow: View {
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.blue)
+                        .foregroundStyle(.tint)
                 }
             }
         }
@@ -223,6 +209,7 @@ struct ThemeOptionRow: View {
 // MARK: - Language Selection View
 struct LanguageSelectionView: View {
     @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var theme: ThemeManager
     @Binding var selectedLanguage: String
     
     private var localization: Localization {
@@ -255,15 +242,18 @@ struct LanguageSelectionView: View {
             }
             .navigationTitle(localization.settings("Language"))
             .navigationBarTitleDisplayMode(.inline)
+            .scrollContentBackground(.hidden)
+            .background(theme.appBackground)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(localization.common("Done")) {
                         dismiss()
                     }
-                    .foregroundColor(.blue)
                 }
             }
         }
+        .tint(theme.accent)
+        .preferredColorScheme(theme.theme == .dark ? .dark : .light)
     }
 }
 
@@ -286,7 +276,7 @@ struct LanguageOptionRow: View {
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.blue)
+                        .foregroundStyle(.tint)
                 }
             }
         }

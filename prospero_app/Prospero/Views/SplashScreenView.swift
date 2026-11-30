@@ -15,7 +15,7 @@ struct SplashScreenView: View {
 
     var body: some View {
         ZStack {
-            Color(red: 0.05, green: 0.05, blue: 0.07)
+            Color.darkBackground
                 .ignoresSafeArea()
 
             VStack(spacing: 24) {
@@ -24,7 +24,7 @@ struct SplashScreenView: View {
                     ForEach(Array(displayedText.enumerated()), id: \.offset) { index, char in
                         Text(String(char))
                             .font(.custom("Snell Roundhand", size: 72))
-                            .foregroundColor(.white)
+                            .foregroundColor(.darkPrimaryText)
                             .opacity(shownIndices.contains(index) ? 1 : 0)
                             .offset(y: shownIndices.contains(index) ? 0 : 15)  // 아래에서 위로
                             .scaleEffect(shownIndices.contains(index) ? 1 : 0.7, anchor: .center)
@@ -33,7 +33,7 @@ struct SplashScreenView: View {
                     // 타이핑 커서
                     if !displayedText.isEmpty {
                         Rectangle()
-                            .fill(Color.white)
+                            .fill(Color.accentColor)
                             .frame(width: 2, height: 80)
                             .opacity(showCursor ? 1 : 0)
                             .animation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true), value: showCursor)

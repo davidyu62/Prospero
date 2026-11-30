@@ -34,103 +34,77 @@ struct AIView: View {
         return Localization.shared
     }
 
+    private var kor: Bool { selectedLanguage == "KOR" }
+
+    /// 헤더 우측: 선택한 날짜의 분석임을 표시
+    private var headerLine: String {
+        guard let d = AIDateFormat.date(from: selectedDate) else { return "" }
+        let f = DateFormatter()
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.locale = Locale(identifier: kor ? "ko_KR" : "en_US")
+        f.dateFormat = kor ? "M월 d일 분석" : "'Analysis for' MMM d"
+        return f.string(from: d)
+    }
+
     var body: some View {
-        ZStack {
-            theme.appBackground
-                .ignoresSafeArea()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ScreenHeader(theme: theme, trailing: headerLine)
 
-            ScrollView {
-                VStack(spacing: 0) {
-                    // Header
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 12) {
-                            Text("Prospero")
-                                .font(.custom("Snell Roundhand", size: 28))
-                                .foregroundColor(theme.primaryText)
-
-                            Spacer()
+                // 최근 7일 점수 막대 — 날짜 선택을 겸한다
+                if !availableDates.isEmpty {
+                    AIScoreTrendCard(
+                        dates: availableDates,
+                        scoreByDate: scoreByDate,
+                        selectedDate: selectedDate,
+                        onSelect: { date in
+                            guard date != selectedDate else { return }
+                            Task { await loadData(for: date) }
                         }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-
-                    // 헤더 아래 구분선
-                    Rectangle()
-                        .fill(Color.white.opacity(0.08))
-                        .frame(height: 0.5)
-
-                    // 최근 7일 날짜 셀렉터
-                    if !availableDates.isEmpty {
-                        AIDateSelectorView(
-                            dates: availableDates,
-                            selectedDate: selectedDate,
-                            onSelect: { date in
-                                guard date != selectedDate else { return }
-                                Task { await loadData(for: date) }
-                            }
-                        )
-                        .padding(.top, 12)
-                    }
-
-                    // Content
-                    if isLoading {
-                        VStack(spacing: 16) {
-                            ProgressView()
-                                .tint(theme.primaryText)
-
-                            Text(localization.ai("Analyzing data..."))
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(theme.secondaryText)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 60)
-                    } else if let error = errorMessage {
-                        VStack(spacing: 12) {
-                            Image(systemName: "exclamationmark.circle")
-                                .font(.system(size: 40, weight: .medium))
-                                .foregroundColor(.red)
-
-                            Text(localization.ai("Failed to Load Data"))
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(theme.primaryText)
-
-                            Text(error)
-                                .font(.system(size: 13, weight: .regular))
-                                .foregroundColor(theme.secondaryText)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 20)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 60)
-                    } else if let analysis = analysis {
-                        VStack(spacing: 20) {
-                            // 7일 점수 추이 미니바
-                            AIScoreTrendCard(
-                                dates: availableDates,
-                                scoreByDate: scoreByDate,
-                                selectedDate: selectedDate,
-                                onSelect: { date in
-                                    guard date != selectedDate else { return }
-                                    Task { await loadData(for: date) }
-                                }
-                            )
-
-                            // 메인 점수 카드 (총점 및 신호)
-                            AIMainScoreCard(analysis: analysis)
-
-                            // 신호 범례
-                            AISignalLegendCard()
-
-                            // 연결 해석 분석 (v5.0)
-                            AICrossIndicatorAnalysisCard(analysis: analysis)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 20)
-                    }
+                    )
+                    .padding(.top, 14)
                 }
-                .padding(.bottom, 24) // 마지막 카드와 탭바 사이 최소 여백
+
+                // Content
+                if isLoading {
+                    VStack(spacing: 14) {
+                        ProgressView()
+                            .tint(theme.accent)
+                        Text(localization.ai("Analyzing data..."))
+                            .font(PFont.label)
+                            .foregroundColor(theme.secondaryText)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 80)
+                } else if let error = errorMessage {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(error)
+                            .font(PFont.sectionTitle)
+                            .foregroundColor(theme.primaryText)
+                        Text(kor ? "위에서 다른 날짜를 골라 보세요. 분석은 매일 오후 1시 5분(KST)에 준비돼요."
+                                 : "Pick another day above. Each day's analysis is ready at 04:05 UTC.")
+                            .font(PFont.body)
+                            .foregroundColor(theme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 48)
+                } else if let analysis = analysis {
+                    // 메인 점수 기압계 + 종합 해석
+                    AIMainScoreCard(analysis: analysis)
+                        .padding(.top, 20)
+
+                    // 분석 상세
+                    SectionTitle(theme: theme, title: kor ? "판단 근거" : "Why this signal")
+                        .padding(.top, 36)
+                        .padding(.bottom, 10)
+                    AICrossIndicatorAnalysisCard(analysis: analysis)
+                }
             }
+            .padding(.bottom, 28) // 마지막 표면과 탭바 사이 여백
         }
+        .scrollIndicators(.hidden)
+        .background(theme.appBackground.ignoresSafeArea())
         .task {
             // 날짜 목록(캐시 없을 때만 계산)
             if availableDates.isEmpty {
@@ -302,71 +276,7 @@ enum AIDateFormat {
     }
 }
 
-// MARK: - 최근 7일 날짜 셀렉터
-struct AIDateSelectorView: View {
-    @EnvironmentObject var theme: ThemeManager
-    @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
-
-    let dates: [String]            // 오래된→최신
-    let selectedDate: String
-    let onSelect: (String) -> Void
-
-    private var localization: Localization {
-        Localization.shared.language = selectedLanguage
-        return Localization.shared
-    }
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(dates, id: \.self) { date in
-                        let isSelected = date == selectedDate
-                        let isLatest = date == dates.last
-
-                        Button {
-                            onSelect(date)
-                        } label: {
-                            VStack(spacing: 2) {
-                                Text(isLatest ? localization.ai("Today") : AIDateFormat.weekday(date, language: selectedLanguage))
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundColor(isSelected ? .white : theme.secondaryText)
-
-                                Text(AIDateFormat.monthDay(date))
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(isSelected ? .white : theme.primaryText)
-                            }
-                            .frame(minWidth: 48)
-                            .padding(.vertical, 8)
-                            .padding(.horizontal, 10)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(isSelected ? Color(red: 1.0, green: 0.65, blue: 0.0) : theme.cardIconBackground)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .stroke(isSelected ? Color.clear : theme.cardBorderColor, lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .id(date)
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 4)
-            }
-            .onAppear {
-                // 최신(선택)일이 보이도록 우측 끝으로 스크롤
-                proxy.scrollTo(selectedDate, anchor: .trailing)
-            }
-            .onChange(of: selectedDate) { newValue in
-                withAnimation { proxy.scrollTo(newValue, anchor: .center) }
-            }
-        }
-    }
-}
-
-// MARK: - 7일 점수 추이 미니바
+// MARK: - 7일 점수 추이 (날짜 선택 겸용)
 struct AIScoreTrendCard: View {
     @EnvironmentObject var theme: ThemeManager
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
@@ -381,278 +291,154 @@ struct AIScoreTrendCard: View {
         return Localization.shared
     }
 
+    private let barHeight: CGFloat = 64
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(localization.ai("7-Day Score Trend"))
-                .font(.system(size: 13, weight: .semibold))
+                .font(PFont.label)
                 .foregroundColor(theme.secondaryText)
 
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 6) {
                 ForEach(dates, id: \.self) { date in
                     let score = scoreByDate[date]
                     let isSelected = date == selectedDate
+                    let isLatest = date == dates.last
 
                     Button {
                         onSelect(date)
                     } label: {
                         VStack(spacing: 6) {
-                            // 점수 라벨
-                            Text(score != nil ? String(format: "%.0f", score!) : "-")
-                                .font(.system(size: 10, weight: isSelected ? .bold : .medium))
-                                .foregroundColor(score != nil ? (isSelected ? theme.primaryText : theme.secondaryText) : theme.secondaryText.opacity(0.5))
+                            Text(score.map { String(format: "%.0f", $0) } ?? "–")
+                                .font(PFont.reading(13, weight: isSelected ? .semibold : .regular))
+                                .foregroundColor(isSelected ? theme.primaryText : theme.tertiaryText)
 
-                            // 막대 (높이 ∝ 점수/100, 최대 80pt)
+                            // 막대 (높이 ∝ 점수/100)
                             ZStack(alignment: .bottom) {
-                                RoundedRectangle(cornerRadius: 4)
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
                                     .fill(theme.cardIconBackground)
-                                    .frame(height: 80)
-
-                                if let score = score {
-                                    RoundedRectangle(cornerRadius: 4)
-                                        .fill(barColor(for: score).opacity(isSelected ? 1.0 : 0.55))
-                                        .frame(height: max(6, 80 * CGFloat(score / 100.0)))
+                                if let score {
+                                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                        .fill(theme.signalColor(forScore: score).opacity(isSelected ? 1 : 0.45))
+                                        .frame(height: max(4, barHeight * CGFloat(score / 100)))
                                 }
                             }
-                            .frame(height: 80)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 4)
-                                    .stroke(isSelected ? Color(red: 1.0, green: 0.65, blue: 0.0) : Color.clear, lineWidth: 1.5)
-                            )
+                            .frame(width: 18, height: barHeight)
 
-                            // 날짜 라벨
-                            Text(AIDateFormat.monthDay(date))
-                                .font(.system(size: 9, weight: isSelected ? .semibold : .regular))
-                                .foregroundColor(isSelected ? theme.primaryText : theme.secondaryText)
+                            VStack(spacing: 1) {
+                                Text(isLatest ? localization.ai("Today") : AIDateFormat.weekday(date, language: selectedLanguage))
+                                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                                    .foregroundColor(isSelected ? theme.primaryText : theme.secondaryText)
+                                Text(AIDateFormat.monthDay(date))
+                                    .font(.system(size: 10).monospacedDigit())
+                                    .foregroundColor(theme.tertiaryText)
+                            }
+
+                            // 선택 표시 — 황동 밑줄
+                            Capsule()
+                                .fill(isSelected ? theme.accent : Color.clear)
+                                .frame(width: 20, height: 3)
                         }
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel(Text("\(AIDateFormat.monthDay(date)), \(score.map { String(format: "%.0f", $0) } ?? "-")"))
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .fill(theme.cardBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .stroke(theme.cardBorderColor, lineWidth: 1)
-        )
-        .shadow(color: theme.cardShadow, radius: 12, x: 0, y: 4)
-    }
-
-    // 점수 구간별 신호 색상 (범례와 동일)
-    private func barColor(for score: Double) -> Color {
-        switch score {
-        case 75...100: return Color(red: 0.0, green: 0.8, blue: 0.2)   // 강력매수
-        case 58..<75:  return Color(red: 0.2, green: 0.8, blue: 0.4)   // 매수
-        case 38..<58:  return Color(red: 1.0, green: 0.8, blue: 0.0)   // 보유
-        case 22..<38:  return Color(red: 1.0, green: 0.6, blue: 0.0)   // 부분매도
-        default:       return Color(red: 1.0, green: 0.2, blue: 0.2)   // 강력매도
-        }
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
+        .surface(theme)
+        .padding(.horizontal, 16)
     }
 }
 
-// MARK: - 메인 점수 카드
+// MARK: - 메인 점수 카드 (기압계)
 struct AIMainScoreCard: View {
     @EnvironmentObject var theme: ThemeManager
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
     let analysis: AIAnalysisResponse
 
-    private var localization: Localization {
-        Localization.shared.language = selectedLanguage
-        return Localization.shared
+    private var kor: Bool { selectedLanguage == "KOR" }
+
+    private var legend: [(name: String, range: String, color: Color)] {
+        [(kor ? "강력매도" : "Strong sell", "0–21", theme.bear),
+         (kor ? "부분매도" : "Part sell", "22–37", theme.caution),
+         (kor ? "보유" : "Hold", "38–57", theme.calm),
+         (kor ? "매수" : "Buy", "58–74", theme.bull.opacity(0.75)),
+         (kor ? "강력매수" : "Strong buy", "75–100", theme.bull)]
     }
 
     var body: some View {
-        VStack(spacing: 20) {
-            // 점수 표시
-            ZStack {
-                Circle()
-                    .stroke(Color.gray.opacity(0.2), lineWidth: 10)
+        let tone = theme.signalColor(forKey: analysis.signalColor)
 
-                Circle()
-                    .trim(from: 0, to: analysis.totalScore / 100.0)
-                    .stroke(signalGradient(), style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+        VStack(spacing: 0) {
+            HStack {
+                Text(kor ? "AI 투자 점수" : "AI score")
+                    .font(PFont.sectionTitle)
+                    .foregroundColor(theme.primaryText)
+                Spacer()
+            }
 
-                VStack(spacing: 4) {
-                    Text(String(format: "%.0f", analysis.totalScore))
-                        .font(.system(size: 52, weight: .bold))
-                        .foregroundColor(signalColor())
+            BarometerDial(theme: theme, value: analysis.totalScore, zones: theme.signalZones)
+                .padding(.horizontal, 12)
+                .padding(.top, 18)
 
-                    Text("/100")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(theme.secondaryText)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(String(format: "%.0f", analysis.totalScore))
+                    .font(PFont.reading(56))
+                    .foregroundColor(theme.primaryText)
+                Text("/100")
+                    .font(PFont.reading(17))
+                    .foregroundColor(theme.tertiaryText)
+            }
+            .padding(.top, 2)
+            .accessibilityElement(children: .combine)
+
+            Text(analysis.signalType)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(tone)
+
+            // 신호 범례 — 다이얼 구간과 같은 순서
+            HStack(alignment: .top, spacing: 4) {
+                ForEach(legend, id: \.name) { item in
+                    VStack(spacing: 4) {
+                        Capsule().fill(item.color).frame(height: 3)
+                        Text(item.name)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(theme.secondaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Text(item.range)
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundColor(theme.tertiaryText)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: 200)
+            .padding(.top, 20)
 
-            // 신호 타입
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(signalColor())
-                    .frame(width: 10, height: 10)
+            Rectangle()
+                .fill(theme.hairline)
+                .frame(height: 0.5)
+                .padding(.vertical, 18)
 
-                Text(analysis.signalType)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(signalColor())
-
-                Spacer()
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(localization.ai("Cross-Indicator Analysis"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(theme.secondaryText)
-
-                // 연결 해석 분석 (언어 설정에 따라 선택)
-                Text(selectedLanguage == "ENG" ? analysis.crossIndicatorAnalysisEn : analysis.crossIndicatorAnalysis)
-                    .font(.system(size: 13, weight: .regular, design: .default))
-                    .foregroundColor(theme.secondaryText)
-                    .lineSpacing(2)
-            }
+            // 종합 해석 (언어 설정에 따라 선택)
+            Text(kor ? analysis.crossIndicatorAnalysis : analysis.crossIndicatorAnalysisEn)
+                .font(PFont.body)
+                .foregroundColor(theme.primaryText)
+                .lineSpacing(5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .fill(theme.cardBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .stroke(theme.cardBorderColor, lineWidth: 1)
-        )
-        .shadow(
-            color: theme.cardShadow,
-            radius: 12,
-            x: 0,
-            y: 4
-        )
-    }
-
-    private func signalColor() -> Color {
-        switch analysis.signalColor {
-        case "strong_buy": return Color(red: 0.0, green: 0.8, blue: 0.2)
-        case "buy": return Color(red: 0.2, green: 0.8, blue: 0.4)
-        case "hold": return Color(red: 1.0, green: 0.8, blue: 0.0)
-        case "partial_sell": return Color(red: 1.0, green: 0.6, blue: 0.0)
-        case "strong_sell": return Color(red: 1.0, green: 0.2, blue: 0.2)
-        default: return Color.gray
-        }
-    }
-
-    private func signalGradient() -> LinearGradient {
-        LinearGradient(
-            gradient: Gradient(colors: [
-                signalColor(),
-                signalColor().opacity(0.6)
-            ]),
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        .surface(theme, radius: 24)
+        .padding(.horizontal, 16)
     }
 }
-
-// MARK: - 신호 범례
-struct AISignalLegendCard: View {
-    @EnvironmentObject var theme: ThemeManager
-    @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
-
-    private var localization: Localization {
-        Localization.shared.language = selectedLanguage
-        return Localization.shared
-    }
-
-    var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Text(selectedLanguage == "ENG" ? "Signal Legend" : "신호 범례")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(theme.secondaryText)
-
-                Spacer()
-            }
-
-            VStack(spacing: 8) {
-                SignalLegendRow(
-                    signal: selectedLanguage == "ENG" ? "Strong Buy" : "강력매수",
-                    range: selectedLanguage == "ENG" ? "75-100" : "75-100점",
-                    color: Color(red: 0.0, green: 0.8, blue: 0.2)
-                )
-
-                SignalLegendRow(
-                    signal: selectedLanguage == "ENG" ? "Buy" : "매수",
-                    range: selectedLanguage == "ENG" ? "58-74" : "58-74점",
-                    color: Color(red: 0.2, green: 0.8, blue: 0.4)
-                )
-
-                SignalLegendRow(
-                    signal: selectedLanguage == "ENG" ? "Hold" : "보유",
-                    range: selectedLanguage == "ENG" ? "38-57" : "38-57점",
-                    color: Color(red: 1.0, green: 0.8, blue: 0.0)
-                )
-
-                SignalLegendRow(
-                    signal: selectedLanguage == "ENG" ? "Partial Sell" : "부분매도",
-                    range: selectedLanguage == "ENG" ? "22-37" : "22-37점",
-                    color: Color(red: 1.0, green: 0.6, blue: 0.0)
-                )
-
-                SignalLegendRow(
-                    signal: selectedLanguage == "ENG" ? "Strong Sell" : "강력매도",
-                    range: selectedLanguage == "ENG" ? "0-21" : "0-21점",
-                    color: Color(red: 1.0, green: 0.2, blue: 0.2)
-                )
-            }
-            .padding(12)
-            .background(theme.cardIconBackground)
-            .cornerRadius(8)
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .fill(theme.cardBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .stroke(theme.cardBorderColor, lineWidth: 1)
-        )
-        .shadow(
-            color: theme.cardShadow,
-            radius: 12,
-            x: 0,
-            y: 4
-        )
-    }
-}
-
-// MARK: - 신호 범례 행
-struct SignalLegendRow: View {
-    @EnvironmentObject var theme: ThemeManager
-    let signal: String
-    let range: String
-    let color: Color
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Circle()
-                .fill(color)
-                .frame(width: 12, height: 12)
-
-            Text(signal)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(theme.primaryText)
-                .frame(width: 90, alignment: .leading)
-
-            Text(range)
-                .font(.system(size: 11, weight: .regular))
-                .foregroundColor(theme.secondaryText)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-    }
-}
-
 
 // MARK: - 지표 그룹
 struct IndicatorGroup: View {
@@ -733,163 +519,112 @@ struct ScorePill: View {
     }
 }
 
-// MARK: - 연결 해석 분석 카드 (v5.0)
+// MARK: - 판단 근거 카드
 struct AICrossIndicatorAnalysisCard: View {
     @EnvironmentObject var theme: ThemeManager
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
     let analysis: AIAnalysisResponse
 
-    private var localization: Localization {
-        Localization.shared.language = selectedLanguage
-        return Localization.shared
-    }
+    private var kor: Bool { selectedLanguage == "KOR" }
 
     var body: some View {
-        VStack(spacing: 16) {
-            HStack {
-                Text(selectedLanguage == "ENG" ? "Analysis Details" : "분석 상세")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(theme.primaryText)
-
-                Spacer()
+        VStack(alignment: .leading, spacing: 0) {
+            section(kor ? "신호 근거" : "Signal rationale") {
+                paragraph(kor ? analysis.signalRationale : analysis.signalRationaleEn)
             }
-
-            VStack(spacing: 14) {
-                // 신호 근거
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(selectedLanguage == "ENG" ? "Signal Rationale" : "신호 근거")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(theme.secondaryText)
-
-                    Text(selectedLanguage == "ENG" ? analysis.signalRationaleEn : analysis.signalRationale)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundColor(theme.primaryText)
-                        .lineSpacing(1.5)
-                }
-
-                Divider()
-                    .foregroundColor(theme.cardBorderColor)
-
-                // 강세 요인
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(selectedLanguage == "ENG" ? "Bullish Factors" : "강세 요인")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(theme.secondaryText)
-
-                        Spacer()
-                    }
-
-                    let bullishList = selectedLanguage == "ENG" ? analysis.bullishFactorsEn : analysis.bullishFactors
-                    VStack(alignment: .leading, spacing: 6) {
-                        if bullishList.isEmpty {
-                            Text(selectedLanguage == "ENG" ? "No bullish factors" : "강세 요인 없음")
-                                .font(.system(size: 12, weight: .regular))
-                                .foregroundColor(theme.secondaryText)
-                        } else {
-                            ForEach(bullishList, id: \.self) { factor in
-                                HStack(spacing: 8) {
-                                    Circle()
-                                        .fill(Color(red: 0.2, green: 0.8, blue: 0.4))
-                                        .frame(width: 6, height: 6)
-
-                                    Text(factor)
-                                        .font(.system(size: 11, weight: .regular))
-                                        .foregroundColor(theme.primaryText)
-                                        .lineSpacing(1.2)
-
-                                    Spacer()
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Divider()
-                    .foregroundColor(theme.cardBorderColor)
-
-                // 약세 요인
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(selectedLanguage == "ENG" ? "Bearish Factors" : "약세 요인")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(theme.secondaryText)
-
-                        Spacer()
-                    }
-
-                    let bearishList = selectedLanguage == "ENG" ? analysis.bearishFactorsEn : analysis.bearishFactors
-                    VStack(alignment: .leading, spacing: 6) {
-                        if bearishList.isEmpty {
-                            Text(selectedLanguage == "ENG" ? "No bearish factors" : "약세 요인 없음")
-                                .font(.system(size: 12, weight: .regular))
-                                .foregroundColor(theme.secondaryText)
-                        } else {
-                            ForEach(bearishList, id: \.self) { factor in
-                                HStack(spacing: 8) {
-                                    Circle()
-                                        .fill(Color(red: 1.0, green: 0.2, blue: 0.2))
-                                        .frame(width: 6, height: 6)
-
-                                    Text(factor)
-                                        .font(.system(size: 11, weight: .regular))
-                                        .foregroundColor(theme.primaryText)
-                                        .lineSpacing(1.2)
-
-                                    Spacer()
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Divider()
-                    .foregroundColor(theme.cardBorderColor)
-
-                // 신뢰도 이유
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(selectedLanguage == "ENG" ? "Confidence Reason" : "신뢰도 이유")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(theme.secondaryText)
-
-                    Text(selectedLanguage == "ENG" ? analysis.confidenceReasonEn : analysis.confidenceReason)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundColor(theme.primaryText)
-                        .lineSpacing(1.5)
-                }
+            rule
+            section(kor ? "강세 요인" : "Bullish factors") {
+                factors(kor ? analysis.bullishFactors : analysis.bullishFactorsEn,
+                        icon: "arrow.up.right", color: theme.bull,
+                        empty: kor ? "오늘은 강세 요인이 없어요." : "No bullish factors today.")
             }
-            .padding(16)
-            .background(theme.cardIconBackground)
-            .cornerRadius(8)
+            rule
+            section(kor ? "약세 요인" : "Bearish factors") {
+                factors(kor ? analysis.bearishFactors : analysis.bearishFactorsEn,
+                        icon: "arrow.down.right", color: theme.bear,
+                        empty: kor ? "오늘은 약세 요인이 없어요." : "No bearish factors today.")
+            }
+            rule
+            section(kor ? "신뢰도" : "Confidence", badge: confidenceBadge) {
+                paragraph(kor ? analysis.confidenceReason : analysis.confidenceReasonEn)
+            }
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .fill(theme.cardBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                .stroke(theme.cardBorderColor, lineWidth: 1)
-        )
-        .shadow(
-            color: theme.cardShadow,
-            radius: 12,
-            x: 0,
-            y: 4
-        )
+        .surface(theme)
+        .padding(.horizontal, 16)
     }
 
-    private func confidenceColor() -> Color {
-        switch analysis.confidenceLabel {
-        case "High":
-            return Color(red: 0.2, green: 0.8, blue: 0.4)
-        case "Medium":
-            return Color(red: 1.0, green: 0.8, blue: 0.0)
-        case "Low":
-            return Color(red: 1.0, green: 0.2, blue: 0.2)
-        default:
-            return Color.gray
+    private var rule: some View {
+        Rectangle().fill(theme.hairline).frame(height: 0.5).padding(.leading, 18)
+    }
+
+    private func section<C: View>(_ title: String, badge: AnyView? = nil, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(PFont.label)
+                    .foregroundColor(theme.secondaryText)
+                if let badge { badge }
+            }
+            content()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+    }
+
+    private func paragraph(_ text: String) -> some View {
+        Text(text)
+            .font(PFont.body)
+            .foregroundColor(theme.primaryText)
+            .lineSpacing(4)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func factors(_ list: [String], icon: String, color: Color, empty: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if list.isEmpty {
+                Text(empty)
+                    .font(PFont.body)
+                    .foregroundColor(theme.tertiaryText)
+            } else {
+                ForEach(list, id: \.self) { factor in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: icon)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(color)
+                        Text(factor)
+                            .font(PFont.body)
+                            .foregroundColor(theme.primaryText)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    /// 신뢰도 라벨(High/Medium/Low)을 색 점과 함께 표시
+    private var confidenceBadge: AnyView {
+        let label = analysis.confidenceLabel
+        let color: Color
+        let text: String
+        switch label {
+        case "High": color = theme.bull; text = kor ? "높음" : "High"
+        case "Medium": color = theme.calm; text = kor ? "보통" : "Medium"
+        case "Low": color = theme.bear; text = kor ? "낮음" : "Low"
+        default: color = theme.tertiaryText; text = label
+        }
+        return AnyView(
+            HStack(spacing: 4) {
+                Circle().fill(color).frame(width: 6, height: 6)
+                Text(text)
+                    .font(PFont.micro)
+                    .foregroundColor(theme.primaryText)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(theme.cardIconBackground))
+        )
     }
 }
 
