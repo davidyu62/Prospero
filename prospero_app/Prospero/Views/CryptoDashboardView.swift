@@ -18,7 +18,7 @@ struct CryptoDashboardView: View {
     @State private var selectedMetric: CryptoMetric?      // 모든 지표 카드 → 통합 상세 시트
     @State private var histories: [String: [Double]] = [:] // 지표 key.rawValue → 30일 실데이터(없으면 스텁 폴백)
     @State private var historyEndDate: Date? = nil          // 30일 히스토리 마지막 날짜(X축 날짜 표기용)
-    @State private var historyDates: [Date] = []            // 30일 실제 날짜(오래된→최신, X축용)
+    @State private var historyDates: [String: [Date]] = [:]  // 지표 key.rawValue → 값과 짝지은 실제 날짜(오래된→최신, X축용). 누락일 제외로 지표마다 다를 수 있음
     @State private var updatedTime: String = ""
     @State private var showAdNotReadyAlert = false
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
@@ -130,6 +130,12 @@ struct CryptoDashboardView: View {
         return histories[key.rawValue]
     }
 
+    // 지표 히스토리와 짝지은 실제 날짜(없으면 nil → 상세 시트가 종료일로 날짜를 파생)
+    private func historyDates(for metric: CryptoMetric) -> [Date]? {
+        guard let key = IndicatorInterpreter.key(forTitle: metric.title) else { return nil }
+        return historyDates[key.rawValue]
+    }
+
     private var kor: Bool { selectedLanguage == "KOR" }
 
     var body: some View {
@@ -191,7 +197,7 @@ struct CryptoDashboardView: View {
             }
         }
         .sheet(item: $selectedMetric) { metric in
-            MetricDetailSheet(metric: metric, history: history(for: metric), endDate: historyEndDate, historyDates: historyDates.isEmpty ? nil : historyDates, theme: theme)
+            MetricDetailSheet(metric: metric, history: history(for: metric), endDate: historyEndDate, historyDates: historyDates(for: metric), theme: theme)
         }
         .alert(localization.common("Ad Not Ready"), isPresented: $showAdNotReadyAlert) {
             Button(localization.common("OK"), role: .cancel) {}
@@ -209,26 +215,37 @@ struct CryptoDashboardView: View {
         historyEndDate = fmt0.date(from: endDate)
         do {
             let r = try await CryptoAPIService.shared.fetchCryptoRange(date: endDate, days: 30)
+            let allDates = r.dates.map { fmt0.date(from: $0) }
             var h: [String: [Double]] = [:]
-            func put(_ key: IndicatorInterpreter.Key, _ arr: [Double]) {
-                if arr.count >= 2 { h[key.rawValue] = arr }  // 최소 2점 이상만 사용
+            var d: [String: [Date]] = [:]
+            // 수집 누락일은 백엔드에 0으로 저장되므로 skipZero면 그 날을 값·날짜 모두에서 뺀다.
+            // (펀딩비처럼 0이 정상 값일 수 있는 지표는 skipZero: false)
+            func put(_ key: IndicatorInterpreter.Key, _ arr: [Double], skipZero: Bool = true) {
+                var values: [Double] = []
+                var dates: [Date] = []
+                for (i, v) in arr.enumerated() where !(skipZero && v == 0) {
+                    values.append(v)
+                    if i < allDates.count, let date = allDates[i] { dates.append(date) }
+                }
+                guard values.count >= 2 else { return }  // 최소 2점 이상만 사용
+                h[key.rawValue] = values
+                if dates.count == values.count { d[key.rawValue] = dates }  // 짝이 맞을 때만 X축 날짜 사용
             }
             put(.btcPrice, r.btcPrices)
             put(.fearGreed, r.fearGreedIndices)
             put(.openInterest, r.openInterests)
             put(.longShortRatio, r.longShortRatios)
             put(.mvrv, r.mvrvs)
-            put(.fundingRate, r.fundingRates.map { $0 * 100 })  // 카드 rawValue와 동일한 퍼센트 단위
+            put(.fundingRate, r.fundingRates.map { $0 * 100 }, skipZero: false)  // 카드 rawValue와 동일한 퍼센트 단위
             put(.activeAddresses, r.activeAddresses)
             histories = h
-            // X축 날짜 표기용 실제 날짜 배열 + 종료일
-            historyDates = r.dates.compactMap { fmt0.date(from: $0) }
-            if let last = historyDates.last { historyEndDate = last }
+            historyDates = d
+            if let last = allDates.compactMap({ $0 }).last { historyEndDate = last }
             print("✅ 30일 범위 데이터 로드 완료 - \(r.dates.count)일")
         } catch {
             print("⚠️ 30일 범위 데이터 로드 실패 → 스텁 폴백: \(error)")
             histories = [:]
-            historyDates = []
+            historyDates = [:]
         }
     }
 
