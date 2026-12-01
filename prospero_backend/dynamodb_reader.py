@@ -247,6 +247,10 @@ def _item_to_ai_analysis(item: dict) -> dict:
         "cpi_score": _n_to_float(item.get("cpi_score")) or 0,
         "interaction_score": _n_to_float(item.get("interaction_score")) or 0,
         # v5.0 신규 필드들
+        "headline": _s_to_str(item.get("headline")) or "",  # v5.1 결론 한 줄 (구 데이터는 빈값)
+        "headline_en": _s_to_str(item.get("headline_en")) or "",
+        "watch_point": _s_to_str(item.get("watch_point")) or "",  # v5.1 지켜볼 것
+        "watch_point_en": _s_to_str(item.get("watch_point_en")) or "",
         "cross_indicator_analysis": _s_to_str(item.get("cross_indicator_analysis")) or "",
         "cross_indicator_analysis_en": _s_to_str(item.get("cross_indicator_analysis_en")) or "",
         "signal_rationale": _s_to_str(item.get("signal_rationale")) or "",
