@@ -190,6 +190,8 @@ class Localization {
             switch key {
             case "Yield": return "수익률"
             case "Rate": return "비율"
+            case "YoY": return "전년 대비"
+            case "Fed Broad Index": return "연준 광의 달러지수"
             default: return key
             }
         default:

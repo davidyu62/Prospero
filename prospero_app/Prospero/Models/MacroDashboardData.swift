@@ -35,10 +35,10 @@ struct MacroDashboardData {
     static let empty = MacroDashboardData(
         interestRate: MacroMetric(title: "Interest Rate", subtitle: "Federal Funds Rate", value: "—", change: nil, changeIsPositive: nil),
         treasury10y: MacroMetric(title: "10Y Treasury", subtitle: "Yield", value: "—", change: nil, changeIsPositive: nil),
-        cpi: MacroMetric(title: "CPI", subtitle: "Consumer Price Index", value: "—", change: nil, changeIsPositive: nil),
+        cpi: MacroMetric(title: "CPI", subtitle: "YoY", value: "—", change: nil, changeIsPositive: nil),
         m2: MacroMetric(title: "M2 Money Supply", subtitle: "Billions USD", value: "—", change: nil, changeIsPositive: nil),
         unemployment: MacroMetric(title: "Unemployment", subtitle: "Rate", value: "—", change: nil, changeIsPositive: nil),
-        dollarIndex: MacroMetric(title: "Dollar Index", subtitle: "DXY", value: "—", change: nil, changeIsPositive: nil),
+        dollarIndex: MacroMetric(title: "Dollar Index", subtitle: "Fed Broad Index", value: "—", change: nil, changeIsPositive: nil),
         vix: MacroMetric(title: "VIX", subtitle: "Volatility Index", value: "—", change: nil, changeIsPositive: nil),
         oilPrice: MacroMetric(title: "Oil Price", subtitle: "WTI Crude (USD/Barrel)", value: "—", change: nil, changeIsPositive: nil),
         yieldSpread: MacroMetric(title: "Yield Spread", subtitle: "T10Y2Y", value: "—", change: nil, changeIsPositive: nil),

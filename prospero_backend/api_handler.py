@@ -260,6 +260,7 @@ def _macro_to_item(date: str, data: dict | None) -> dict | None:
         "interestRate": data.get("interestRate"),
         "treasury10y": data.get("treasury10y"),
         "cpi": data.get("cpi"),
+        "cpiYoY": data.get("cpiYoY"),
         "m2": data.get("m2"),
         "unemployment": data.get("unemployment"),
         "dollarIndex": data.get("dollarIndex"),
