@@ -13,13 +13,18 @@
 import json
 import os
 import math
-from typing import Dict
+from typing import Dict, Optional
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage
 
 # ============================================================================
 # 상수 및 설정
 # ============================================================================
+
+# 연준 광의 달러지수(DTWEXBGS) 구간 경계. ICE DXY 95/100/105/110을 약 1.17배로 환산
+DOLLAR_BROAD_THRESHOLDS = (111.0, 117.0, 123.0, 129.0)
+DOLLAR_BROAD_STRONG = 120.5      # 강달러 판단 (DXY 103 상당)
+DOLLAR_BROAD_TREND_STEP = 1.2    # 30일 변화 '의미 있는 상승' 기준 (DXY 1포인트 상당)
 
 # Max adjustment values for regime (더 정교한 강도 기반 조정)
 REGIME_ADJUSTMENTS_MAX = {
@@ -61,10 +66,11 @@ SYSTEM_PROMPT = """당신은 기관투자자 산하 암호화폐 분석 애널�
 - 10년물금리 = 10-Year Treasury Yield
   → "10년물 국채수익률", "10년물 국채" 로도 표현 가능
 - M2 통화량 = M2 Money Supply
-- 달러인덱스 = Dollar Index (DXY)
-  → "달러 인덱스" 로도 표현 가능
+- 달러인덱스 = 연준 광의 달러지수 (Fed Broad Dollar Index). ICE DXY가 아니며 약 120이 보통 수준
+  → "달러 인덱스" 로도 표현 가능. "DXY"라고 쓰지 마세요
+- CPI는 반드시 [핵심 지표 계산값]의 'CPI 전년비 상승률'만 사용. [원본 데이터]의 cpi 값은 지수 레벨이므로 % 로 쓰지 마세요
 - 실업률 = Unemployment Rate
-- CPI = Consumer Price Index (인플레이션)
+- CPI = Consumer Price Index 전년비 상승률 (인플레이션)
 - 펀딩비 = Funding Rate (선물 자금 조달 비율); 음수 = 숏 우위 = 역발상 매수
 - 활성주소 = Active Addresses (BTC 네트워크 활성도)
 - VIX = Volatility Index (공포지수); 낮을수록 안정
@@ -303,15 +309,20 @@ def _score_m2(m2_current: float, m2_30d_ago: float) -> float:
 
 
 def _score_dollar_index(dxy_current: float, dxy_30d_ago: float) -> float:
-    """달러인덱스 (0~5) - v3.0 배점 조정"""
-    if dxy_current < 95:
+    """달러인덱스 (0~5) - v3.1: 연준 광의 달러지수(DTWEXBGS) 기준
+
+    수집 데이터는 ICE DXY가 아니라 FRED DTWEXBGS(약 DXY × 1.17)다.
+    기존 DXY 기준 구간(95/100/105/110)을 광의 지수 기준으로 환산한다.
+    """
+    b = DOLLAR_BROAD_THRESHOLDS  # (111, 117, 123, 129) ≈ DXY (95, 100, 105, 110)
+    if dxy_current < b[0]:
         level_score = 4.29
-    elif dxy_current <= 100:
-        level_score = 4.29 - (dxy_current - 95) / 5.0 * 0.714
-    elif dxy_current <= 105:
-        level_score = 3.57 - (dxy_current - 100) / 5.0 * 1.429
-    elif dxy_current <= 110:
-        level_score = 2.14 - (dxy_current - 105) / 5.0 * 1.429
+    elif dxy_current <= b[1]:
+        level_score = 4.29 - (dxy_current - b[0]) / (b[1] - b[0]) * 0.714
+    elif dxy_current <= b[2]:
+        level_score = 3.57 - (dxy_current - b[1]) / (b[2] - b[1]) * 1.429
+    elif dxy_current <= b[3]:
+        level_score = 2.14 - (dxy_current - b[2]) / (b[3] - b[2]) * 1.429
     else:
         level_score = 0.0
 
@@ -348,10 +359,14 @@ def _score_mvrv(mvrv_current: float, mvrv_avg30d: float) -> float:
     return round(min(4, max(0, score)), 2)
 
 
-def _score_cpi(cpi_value: float) -> float:
-    """CPI (0~2) - v3.0 배점 조정"""
-    if cpi_value < 0 or cpi_value > 20:
-        cpi_value = 2.5
+def _score_cpi(cpi_value: Optional[float]) -> float:
+    """CPI 전년비 상승률(%) (0~2) - v3.1
+
+    v3.0까지는 CPI 지수 레벨(약 330)이 들어와 항상 2.5%로 대체되는 버그가 있었다.
+    이제 cpiYoY(전년비 %)만 받는다. 값이 없거나 비정상이면 중립 1.0점.
+    """
+    if cpi_value is None or cpi_value < -5 or cpi_value > 20:
+        return 1.0
 
     if cpi_value <= 2.0:
         score = 2.0
@@ -520,8 +535,8 @@ def detect_regime(crypto_values: Dict, macro_values: Dict) -> Dict:
     fear_greed = crypto_values.get("fear_greed_current", 50)
     oi_change30d = crypto_values.get("oi_change30d", 0)
     interest_rate = macro_values.get("interest_rate_current", 3.0)
-    dxy_current = macro_values.get("dxy_current", 100)
-    dxy_30d_ago = macro_values.get("dxy_30d_ago", 100)
+    dxy_current = macro_values.get("dxy_current", 120)
+    dxy_30d_ago = macro_values.get("dxy_30d_ago", 120)
 
     dxy_trend = dxy_current - dxy_30d_ago
 
@@ -533,7 +548,7 @@ def detect_regime(crypto_values: Dict, macro_values: Dict) -> Dict:
         dip_buy_score += 0.3
     if oi_change30d < 0:
         dip_buy_score += 0.2
-    if dxy_trend <= 1:
+    if dxy_trend <= DOLLAR_BROAD_TREND_STEP:
         dip_buy_score += 0.2
     dip_buy_strength = min(1.0, dip_buy_score)
 
@@ -551,9 +566,9 @@ def detect_regime(crypto_values: Dict, macro_values: Dict) -> Dict:
     risk_off_score = 0.0
     if interest_rate > 4.5:
         risk_off_score += 0.3
-    if dxy_current > 103:
+    if dxy_current > DOLLAR_BROAD_STRONG:
         risk_off_score += 0.3
-    if dxy_trend > 1:
+    if dxy_trend > DOLLAR_BROAD_TREND_STEP:
         risk_off_score += 0.4
     risk_off_strength = min(1.0, risk_off_score)
 
@@ -886,8 +901,9 @@ class ScoreAnalyzer:
             f"활성주소: {int(g(crypto_current, 'active_addresses_current', 0)):,} (30일 평균 {int(g(crypto_current, 'active_addresses_avg30d', 0)):,})",
             f"기준금리: {g(macro_current, 'interest_rate_current', 3.0):.2f}%",
             f"10년물금리: {g(macro_current, 'treasury10y', 4.0):.2f}%",
-            f"달러인덱스(DXY): {g(macro_current, 'dxy_current', 100):.2f} (30일 전 {g(macro_current, 'dxy_30d_ago', 100):.2f})",
-            f"CPI: {g(macro_current, 'cpi', 2.5):.2f}%",
+            f"달러인덱스(연준 광의 지수, DXY 아님·약 120이 보통 수준): {g(macro_current, 'dxy_current', 120):.2f} (30일 전 {g(macro_current, 'dxy_30d_ago', 120):.2f})",
+            (f"CPI 전년비 상승률: {macro_current['cpi_yoy']:.2f}%" if macro_current.get("cpi_yoy") is not None
+             else "CPI 전년비 상승률: 데이터 없음 (CPI는 언급하지 마세요)"),
             f"VIX: {g(macro_current, 'vix', 20.0):.2f}",
             f"WTI유가: ${g(macro_current, 'oil_price', 70.0):.2f}",
             f"금리차(T10Y2Y): {yield_spread:+.2f}% (음수=장단기 역전=침체 신호)",
@@ -933,15 +949,15 @@ class ScoreAnalyzer:
                 macro_30d_ago.get("m2", 22000)
             ),
             "dollar_index_score": _score_dollar_index(
-                macro_current.get("dxy_current", 100),
-                macro_30d_ago.get("dxy", 100)
+                macro_current.get("dxy_current", 120),
+                macro_30d_ago.get("dxy", 120)
             ),
             "unemployment_score": _score_unemployment(
                 macro_current.get("unemployment_current", 4.0),
                 macro_30d_ago.get("unemployment", 4.0)
             ),
             "cpi_score": _score_cpi(
-                macro_current.get("cpi", 2.5)
+                macro_current.get("cpi_yoy")
             ),
             "mvrv_score": _score_mvrv(
                 crypto_current.get("mvrv_current", 1.0),

@@ -10,6 +10,16 @@ import os
 from datetime import datetime, timedelta
 from typing import Dict, Optional
 
+def _to_float_or_none(value) -> Optional[float]:
+    """숫자로 변환, 값이 없거나 변환 불가면 None"""
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class DataFetcher:
     def __init__(self, region: str = "ap-northeast-2"):
         self.dynamodb = boto3.client("dynamodb", region_name=region)
@@ -311,10 +321,11 @@ class DataFetcher:
                     "interest_rate_current": float(macro_current_raw.get("interestRate", 3.0) or 3.0),
                     "treasury10y": float(macro_current_raw.get("treasury10y", 4.0) or 4.0),
                     "m2": float(macro_current_raw.get("m2", 22000) or 22000),
-                    "dxy_current": float(macro_current_raw.get("dollarIndex", 100) or 100),
-                    "dxy_30d_ago": float(macro_30d_raw.get("dollarIndex", 100) or 100),
+                    "dxy_current": float(macro_current_raw.get("dollarIndex", 120) or 120),
+                    "dxy_30d_ago": float(macro_30d_raw.get("dollarIndex", 120) or 120),
                     "unemployment_current": float(macro_current_raw.get("unemployment", 4.0) or 4.0),
-                    "cpi": float(macro_current_raw.get("cpi", 2.5) or 2.5),
+                    # cpi 필드는 지수 레벨(약 330)이라 점수에 쓰지 않는다. 전년비 상승률(cpiYoY)만 사용, 없으면 None
+                    "cpi_yoy": _to_float_or_none(macro_current_raw.get("cpiYoY")),
                     "vix": float(macro_current_raw.get("vix", 20.0) or 20.0),  # NEW
                     "oil_price": float(macro_current_raw.get("oilPrice", 70.0) or 70.0),  # NEW
                     "yield_spread": float(macro_current_raw.get("yieldSpread", 0.5) or 0.5),  # NEW
@@ -323,7 +334,7 @@ class DataFetcher:
                 "30d_ago": {
                     "interest_rate": float(macro_30d_raw.get("interestRate", 3.0) or 3.0),
                     "m2": float(macro_30d_raw.get("m2", 22000) or 22000),
-                    "dxy": float(macro_30d_raw.get("dollarIndex", 100) or 100),
+                    "dxy": float(macro_30d_raw.get("dollarIndex", 120) or 120),
                     "unemployment": float(macro_30d_raw.get("unemployment", 4.0) or 4.0),
                 }
             }
