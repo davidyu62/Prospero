@@ -14,6 +14,7 @@ struct MacroRangeResponse: Codable {
     let interestRates: [Double]
     let treasury10ys: [Double]
     let cpis: [Double]
+    let cpiYoYs: [Double?]?   // CPI 전년비 상승률(%). 구버전 백엔드는 필드 없음, 값 없는 날은 null
     let m2s: [Double]
     let unemployments: [Double]
     let dollarIndices: [Double]

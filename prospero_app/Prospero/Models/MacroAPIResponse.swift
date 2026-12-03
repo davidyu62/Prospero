@@ -22,7 +22,8 @@ struct MacroDataItem: Codable {
     let date: String
     let interestRate: Double?
     let treasury10y: Double?
-    let cpi: Double?
+    let cpi: Double?                   // CPI 지수 레벨 (약 330) — 화면 표시에 쓰지 않음
+    let cpiYoY: Double?                // CPI 전년비 상승률(%) — 백엔드 v3.1부터 제공
     let m2: Double?
     let unemployment: Double?
     let dollarIndex: Double?
@@ -36,6 +37,7 @@ struct MacroDataItem: Codable {
         case interestRate
         case treasury10y
         case cpi
+        case cpiYoY
         case m2
         case unemployment
         case dollarIndex

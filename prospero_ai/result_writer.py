@@ -74,6 +74,12 @@ class ResultWriter:
             "cpi_score": {"N": str(analysis_result["cpi_score"])},
             "interaction_score": {"N": str(analysis_result["interaction_score"])},
 
+            # v5.1 결론 한 줄 + 지켜볼 것
+            "headline": {"S": analysis_result.get("headline", "")},
+            "headline_en": {"S": analysis_result.get("headline_en", "")},
+            "watch_point": {"S": analysis_result.get("watch_point", "")},
+            "watch_point_en": {"S": analysis_result.get("watch_point_en", "")},
+
             # v5.0 연결 해석 분석 (한국어)
             "cross_indicator_analysis": {"S": analysis_result.get("cross_indicator_analysis", "")},
             "signal_rationale": {"S": analysis_result.get("signal_rationale", "")},

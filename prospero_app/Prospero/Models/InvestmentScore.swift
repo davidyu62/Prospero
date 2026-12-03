@@ -124,6 +124,12 @@ struct AIAnalysisResponse: Codable {
     let yieldSpreadScore: Double?
     let breakEvenInflationScore: Double?
 
+    // v5.1: 결론 한 줄 + 지켜볼 것 (구버전 데이터·백엔드는 없음 → 옵셔널)
+    let headline: String?
+    let headlineEn: String?
+    let watchPoint: String?
+    let watchPointEn: String?
+
     // v5.0: 연결 해석 분석 (한국어)
     let crossIndicatorAnalysis: String
     let signalRationale: String
@@ -168,6 +174,12 @@ struct AIAnalysisResponse: Codable {
         case oilPriceScore = "oil_price_score"
         case yieldSpreadScore = "yield_spread_score"
         case breakEvenInflationScore = "break_even_inflation_score"
+
+        // v5.1
+        case headline
+        case headlineEn = "headline_en"
+        case watchPoint = "watch_point"
+        case watchPointEn = "watch_point_en"
 
         // v5.0
         case crossIndicatorAnalysis = "cross_indicator_analysis"

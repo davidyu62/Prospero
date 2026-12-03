@@ -426,13 +426,23 @@ struct AIMainScoreCard: View {
                 .frame(height: 0.5)
                 .padding(.vertical, 18)
 
-            // 종합 해석 (언어 설정에 따라 선택)
-            Text(kor ? analysis.crossIndicatorAnalysis : analysis.crossIndicatorAnalysisEn)
-                .font(PFont.body)
-                .foregroundColor(theme.primaryText)
-                .lineSpacing(5)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+            // 결론 한 줄 (v5.1). 구버전 데이터는 headline이 없어 기존 종합 해석 문단으로 폴백
+            if let headline = analysis.headline(kor: kor) {
+                Text(headline)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(theme.primaryText)
+                    .lineSpacing(3)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(kor ? analysis.crossIndicatorAnalysis : analysis.crossIndicatorAnalysisEn)
+                    .font(PFont.body)
+                    .foregroundColor(theme.primaryText)
+                    .lineSpacing(5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(20)
         .surface(theme, radius: 24)
@@ -527,30 +537,85 @@ struct AICrossIndicatorAnalysisCard: View {
 
     private var kor: Bool { selectedLanguage == "KOR" }
 
+    @State private var showDetail = false
+
+    /// 새 리포트(v5.1) 여부 — headline이 있으면 근거를 먼저, 상세 분석은 접어서 보여준다
+    private var isV51: Bool { analysis.headline(kor: kor) != nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            section(kor ? "신호 근거" : "Signal rationale") {
-                paragraph(kor ? analysis.signalRationale : analysis.signalRationaleEn)
+            if !isV51 {
+                // 구버전 데이터: 기존 순서 유지 (종합 해석은 위 카드에 이미 표시)
+                section(kor ? "신호 근거" : "Signal rationale") {
+                    paragraph(kor ? analysis.signalRationale : analysis.signalRationaleEn)
+                }
+                rule
             }
-            rule
-            section(kor ? "강세 요인" : "Bullish factors") {
+            section(kor ? "매수 쪽 근거" : "Reasons to buy") {
                 factors(kor ? analysis.bullishFactors : analysis.bullishFactorsEn,
                         icon: "arrow.up.right", color: theme.bull,
-                        empty: kor ? "오늘은 강세 요인이 없어요." : "No bullish factors today.")
+                        empty: kor ? "오늘은 매수 쪽 근거가 없어요." : "No reasons to buy today.")
             }
             rule
-            section(kor ? "약세 요인" : "Bearish factors") {
+            section(kor ? "조심할 점" : "Reasons for caution") {
                 factors(kor ? analysis.bearishFactors : analysis.bearishFactorsEn,
-                        icon: "arrow.down.right", color: theme.bear,
-                        empty: kor ? "오늘은 약세 요인이 없어요." : "No bearish factors today.")
+                        icon: "exclamationmark.triangle", color: theme.bear,
+                        empty: kor ? "오늘은 조심할 점이 없어요." : "Nothing to watch out for today.")
+            }
+            if let watch = analysis.watchPoint(kor: kor) {
+                rule
+                section(kor ? "지켜볼 것" : "What to watch") {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "eye")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(theme.accent)
+                        paragraph(watch)
+                    }
+                }
             }
             rule
             section(kor ? "신뢰도" : "Confidence", badge: confidenceBadge) {
                 paragraph(kor ? analysis.confidenceReason : analysis.confidenceReasonEn)
             }
+            if isV51 {
+                rule
+                detailSection
+            }
         }
         .surface(theme)
         .padding(.horizontal, 16)
+    }
+
+    /// 상세 분석 (접기) — 점수 이유와 지표 간 관계
+    private var detailSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { showDetail.toggle() }
+            } label: {
+                HStack {
+                    Text(kor ? "상세 분석" : "Detailed analysis")
+                        .font(PFont.label)
+                        .foregroundColor(theme.secondaryText)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(theme.tertiaryText)
+                        .rotationEffect(.degrees(showDetail ? 180 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(kor ? "눌러서 펼치거나 접기" : "Tap to expand or collapse")
+
+            if showDetail {
+                paragraph(kor ? analysis.signalRationale : analysis.signalRationaleEn)
+                paragraph(kor ? analysis.crossIndicatorAnalysis : analysis.crossIndicatorAnalysisEn)
+                    .foregroundColor(theme.secondaryText)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
     }
 
     private var rule: some View {
@@ -631,4 +696,19 @@ struct AICrossIndicatorAnalysisCard: View {
 #Preview {
     AIView()
         .environmentObject(ThemeManager.shared)
+}
+
+// MARK: - v5.1 리포트 필드 헬퍼
+extension AIAnalysisResponse {
+    /// 결론 한 줄. 비어 있으면 nil (구버전 데이터)
+    func headline(kor: Bool) -> String? {
+        let v = (kor ? headline : headlineEn)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (v?.isEmpty ?? true) ? nil : v
+    }
+
+    /// 지켜볼 것. 비어 있으면 nil
+    func watchPoint(kor: Bool) -> String? {
+        let v = (kor ? watchPoint : watchPointEn)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (v?.isEmpty ?? true) ? nil : v
+    }
 }

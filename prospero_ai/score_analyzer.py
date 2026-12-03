@@ -1,5 +1,5 @@
 #
-# score_analyzer.py - v5.0
+# score_analyzer.py - v5.1
 # Prospero AI - Python 기반 점수 계산 + LLM 연결 해석 분석
 #
 # v5.0 개선사항:
@@ -9,17 +9,31 @@
 # - Confidence label + reason (신뢰도 판정)
 # - Python 기반 경량 Confidence 계산
 # - 향상된 프롬프트 (연결 해석 중심)
+#
+# v5.1 (리포트 가독성):
+# - headline(결론 한 줄), watch_point(지켜볼 것) 필드 추가
+# - 해요체·짧은 문장·의미 먼저·용어 풀이 문체 규칙, 근거는 '의미 — 설명 (수치)' 형태
+# 모델 교체 (2026-11): gpt-4-turbo 종료 대응 → 기본 gpt-5.4-mini (OPENAI_MODEL로 변경 가능), JSON 모드 적용
 
 import json
 import os
 import math
-from typing import Dict
+from typing import Dict, Optional
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage
 
 # ============================================================================
 # 상수 및 설정
 # ============================================================================
+
+# OpenAI 모델 기본값 (환경변수 OPENAI_MODEL / OPENAI_REASONING_EFFORT로 재정의 가능)
+DEFAULT_MODEL = "gpt-5.4-mini"
+DEFAULT_REASONING_EFFORT = "low"
+
+# 연준 광의 달러지수(DTWEXBGS) 구간 경계. ICE DXY 95/100/105/110을 약 1.17배로 환산
+DOLLAR_BROAD_THRESHOLDS = (111.0, 117.0, 123.0, 129.0)
+DOLLAR_BROAD_STRONG = 120.5      # 강달러 판단 (DXY 103 상당)
+DOLLAR_BROAD_TREND_STEP = 1.2    # 30일 변화 '의미 있는 상승' 기준 (DXY 1포인트 상당)
 
 # Max adjustment values for regime (더 정교한 강도 기반 조정)
 REGIME_ADJUSTMENTS_MAX = {
@@ -61,10 +75,11 @@ SYSTEM_PROMPT = """당신은 기관투자자 산하 암호화폐 분석 애널�
 - 10년물금리 = 10-Year Treasury Yield
   → "10년물 국채수익률", "10년물 국채" 로도 표현 가능
 - M2 통화량 = M2 Money Supply
-- 달러인덱스 = Dollar Index (DXY)
-  → "달러 인덱스" 로도 표현 가능
+- 달러인덱스 = 연준 광의 달러지수 (Fed Broad Dollar Index). ICE DXY가 아니며 약 120이 보통 수준
+  → "달러 인덱스" 로도 표현 가능. "DXY"라고 쓰지 마세요
+- CPI는 반드시 [핵심 지표 계산값]의 'CPI 전년비 상승률'만 사용. [원본 데이터]의 cpi 값은 지수 레벨이므로 % 로 쓰지 마세요
 - 실업률 = Unemployment Rate
-- CPI = Consumer Price Index (인플레이션)
+- CPI = Consumer Price Index 전년비 상승률 (인플레이션)
 - 펀딩비 = Funding Rate (선물 자금 조달 비율); 음수 = 숏 우위 = 역발상 매수
 - 활성주소 = Active Addresses (BTC 네트워크 활성도)
 - VIX = Volatility Index (공포지수); 낮을수록 안정
@@ -81,21 +96,38 @@ SYSTEM_PROMPT = """당신은 기관투자자 산하 암호화폐 분석 애널�
 - VIX 급등 + 원유 고가 => 스태그플레이션 우려, 위험자산 회피
 - 금리차 역전 + 기대인플레이션 상승 => 연준 딜레마, 긴축 유지 가능성
 
+[독자와 문체 - 가장 중요]
+- 독자는 코인 투자 초보자도 포함된 일반 앱 사용자입니다. 휴대폰 화면에서 3초 안에 이해돼야 합니다.
+- 한국어는 친근한 해요체로 씁니다. ("~해요", "~예요")
+- 결론을 먼저, 근거는 나중에 씁니다.
+- 한 문장은 40자 안팎으로 짧게. 한 문장에 숫자는 2개까지만.
+- 숫자만 던지지 말고 의미를 먼저 말하세요. ("롱숏비율 3.14" X → "상승에 베팅한 사람이 3배 많아요 (롱숏비율 3.14)" O)
+- 전문 용어(미결제약정, 펀딩비, MVRV 등)는 쓰더라도 바로 뒤에 쉬운 말로 풀어 주세요.
+- "시사합니다", "제약합니다", "견인" 같은 보고서체 표현은 쓰지 마세요.
+- 한국어 필드에서 신호 이름은 한국어로: Strong Buy=강력 매수, Buy=매수, Hold=관망, Partial Sell=부분 매도, Strong Sell=강력 매도.
+  지표 약어(OI 등)는 "미결제약정(OI)"처럼 한국어를 먼저 쓰세요.
+
 [응답 구조]
 {
-  "cross_indicator_analysis": "150-200자 지표 간 관계 분석 (현상+해석+의미, 가장 의미있는 2-3개 연관성 상세)",
-  "cross_indicator_analysis_en": "150-200 chars. Detailed analysis of indicator relationships in English",
+  "headline": "결론 한 줄 (30자 이내). 지금 무엇을 하면 좋은지 행동 방향을 담아요. 신호와 반드시 일치. 예: '바닥 신호는 보이지만 아직은 지켜볼 때예요'",
+  "headline_en": "One-line conclusion (max 60 chars), action-oriented, consistent with the signal",
 
-  "signal_rationale": "150-200자 '왜 이 신호인가' 명확한 설명 (근거 + 신호 도출 과정)",
-  "signal_rationale_en": "150-200 chars. Clear explanation of why this signal was determined",
+  "watch_point": "지켜볼 것 한 문장 (50자 이내). 어떤 변화가 생기면 판단이 바뀌는지. 예: '롱 쏠림이 풀리면 점수가 오를 수 있어요'",
+  "watch_point_en": "One sentence (max 90 chars): what change would shift the view",
 
-  "bullish_factors": ["상승 요소 1 (구체적 조건/수치)", "상승 요소 2", "상승 요소 3"],
-  "bullish_factors_en": ["bullish factor 1 (specific conditions)", "bullish factor 2", "bullish factor 3"],
-  "bearish_factors": ["약세 요소 1 (구체적 조건/수치)", "약세 요소 2"],
-  "bearish_factors_en": ["bearish factor 1 (specific conditions)", "bearish factor 2"],
+  "bullish_factors": ["매수 쪽 근거 1 (의미 먼저, 괄호 안에 수치)", "근거 2", "근거 3"],
+  "bullish_factors_en": ["bullish factor 1 (meaning first, number in parentheses)", "..."],
+  "bearish_factors": ["조심할 근거 1 (의미 먼저, 괄호 안에 수치)", "근거 2"],
+  "bearish_factors_en": ["bearish factor 1 (meaning first, number in parentheses)", "..."],
 
-  "confidence_reason": "100-150자 신뢰도 설명 (얼마나 많은 지표가 일치하는가)",
-  "confidence_reason_en": "100-150 chars. Explanation of why confidence is High/Medium/Low",
+  "signal_rationale": "왜 이 점수인지 2~3문장 (120자 이내). 어느 쪽 근거가 더 무거웠는지",
+  "signal_rationale_en": "2-3 sentences (max 220 chars): why this score, which side weighed more",
+
+  "cross_indicator_analysis": "상세 분석 3~4문장 (200자 이내). 지표끼리 어떻게 맞물리는지, 짧은 문장으로",
+  "cross_indicator_analysis_en": "Detailed analysis, 3-4 short sentences (max 350 chars)",
+
+  "confidence_reason": "신뢰도 설명 1~2문장 (80자 이내). 예: '17개 지표 중 9개가 같은 방향이라 보통이에요'",
+  "confidence_reason_en": "1-2 sentences (max 150 chars)",
 
   "indicator_explanations": {
     "btc_trend": "현상+의미 2~3문장",
@@ -121,12 +153,21 @@ SYSTEM_PROMPT = """당신은 기관투자자 산하 암호화폐 분석 애널�
 }
 
 [작성 원칙]
-- cross_indicator_analysis: 가장 중요한 필드. 지표 간 관계를 구체적으로 설명. 150-200자 이상 작성.
-  예: "BTC는 30일간 +5% 상승했으나 미결제약정은 -3% 감소. 이는 기존 롱 포지션 청산 신호. 동시에 공포탐욕지수가 35로 낮아 바닥권 자산 정리 국면. 거시경제는 기준금리 4.5% 유지로 약세 환경 지속."
-- signal_rationale: "왜" 이 신호인가를 명확히. 150-200자.
-  예: "총점 62점 + 강도 0.78 추세추종 국면. 암호화폐 지표는 긍정적(57점)이나 거시경제 약세(45점) 제약. 따라서 단기 Buy 신호이나 거시환경 회전 전까지 상승 제한적."
-- bullish_factors / bearish_factors: 구체적인 수치와 조건 포함. 일반적 표현 피함.
-- confidence_reason: 지표 일치도 명시. "12개 중 8개 상승 지지" 같은 구체적 표현.
+- headline: 앱 맨 위에 크게 보이는 가장 중요한 필드. 숫자 없이 쉬운 말로, 행동 방향(사도 좋다 / 나눠서 / 지켜보자 / 줄이자)을 담으세요.
+  좋은 예: "바닥 신호는 보이지만 아직은 지켜볼 때예요"
+  나쁜 예: "BTC 30일 -22.66% 하락 및 OI 증가로 중립 신호" (숫자 나열, 행동 없음)
+- bullish_factors / bearish_factors: 각 항목 40자 안팎, 2~3개. "의미 — 짧은 설명 (지표 수치)" 형태.
+  좋은 예: "시장이 극단적 공포예요 — 과거엔 바닥 근처에서 자주 나왔어요 (공포탐욕 19)"
+  좋은 예: "상승 베팅이 몰려 있어요 — 더 떨어지면 강제 청산이 이어질 수 있어요 (롱숏비율 3.14)"
+  나쁜 예: "OI 30일 +3.35%, 롱숏비율 3.14, 펀딩비 +0.0065%" (숫자 나열)
+- signal_rationale: "매수 근거 vs 조심할 근거 중 어느 쪽이 더 무거웠나"를 쉬운 말로.
+- cross_indicator_analysis: 접어 두는 상세 분석. 그래도 짧은 문장으로, 한 문장에 숫자 2개까지.
+- watch_point: 구체적인 조건으로. ("시장 상황을 지켜봐야 해요" 같은 빈말 금지)
+- headline의 행동 방향은 신호에 맞춰 이 표현 중 하나의 뜻을 쓰세요:
+  Strong Buy → "적극적으로 사 볼 만해요" / Buy → "나눠서 사 볼 만해요" / Hold → "지금은 지켜볼 때예요"
+  Partial Sell → "비중을 줄이는 걸 고려할 때예요" / Strong Sell → "위험 관리가 먼저예요"
+- 지표가 "올랐다/내렸다/늘었다/줄었다"는 방향 표현은 [핵심 지표 계산값]에 변화율이나 30일 전 값이 있는 지표에만 쓰세요.
+  나머지 지표(10년물금리, VIX, 유가 등)는 현재 수준이 높다/낮다로만 말하세요. 방향을 지어내지 마세요.
 """
 
 HUMAN_TEMPLATE = """[투자 점수 및 국면]
@@ -148,50 +189,32 @@ HUMAN_TEMPLATE = """[투자 점수 및 국면]
 암호화폐: {crypto_data_json}
 거시경제: {macro_data_json}
 
-[필수 분석 항목]
+[필수 분석 항목] — 시스템 지시의 [독자와 문체]를 모든 한국어 필드에 적용하세요
 
-1. **cross_indicator_analysis (한국어)**: 150-200자
-   → 지표 간의 가장 의미있는 2-3개 관계를 분석하세요
-   → 현상 + 해석 + 시장 의미를 명확하게
-   예: "BTC는 상승했으나 OI는 감소 → 기존 포지션 청산. Fear&Greed 30 + OI감소 → Dip-buy 국면 신호."
+1. **headline / headline_en**: 결론 한 줄. {signal_type} 신호와 일치, 숫자 없이 행동 방향 포함
 
-2. **cross_indicator_analysis_en (English)**: 150-200 chars
-   → Same structure in English
+2. **watch_point / watch_point_en**: 판단이 바뀔 구체적 조건 한 문장
 
-3. **signal_rationale (한국어)**: 150-200자
-   → **왜** {signal_type} 신호인가를 명확하게 설명
-   → 어떤 지표들이 이 신호를 결정했는가를 구체적으로
-   예: "크립토 점수 75 + 매크로 45. 강한 크립토 대비 약한 매크로가 상승 제약 → Buy이나 매크로 반전 필요"
+3. **bullish_factors / bullish_factors_en**: 2~3개, "의미 — 짧은 설명 (수치)" 형태
 
-4. **signal_rationale_en (English)**: 150-200 chars
+4. **bearish_factors / bearish_factors_en**: 2~3개, 같은 형태
 
-5. **bullish_factors (한국어)**: 2-4개 리스트
-   → 각 요소마다 구체적인 조건/수치 포함
-   예: ["BTC 30일 +12% 상승", "공포탐욕지수 35 (극도 공포)", "MVRV 1.2 (저평가)", "OI -5% 감소 (포지션 정리)"]
+5. **signal_rationale / signal_rationale_en**: 왜 {total_score}점({signal_type})인지 2~3문장
 
-6. **bullish_factors_en (English)**: Same format
+6. **cross_indicator_analysis / cross_indicator_analysis_en**: 지표 간 관계 상세 분석 3~4문장
 
-7. **bearish_factors (한국어)**: 2-4개 리스트
-   → 신호를 약화시키는 요소들을 구체적으로
+7. **confidence_reason / confidence_reason_en**: 신뢰도가 {confidence_label}인 이유 1~2문장, 지표 일치 개수 포함
 
-8. **bearish_factors_en (English)**: Same format
-
-9. **confidence_reason (한국어)**: 100-150자
-   → 신뢰도가 {confidence_label}인 이유를 명확하게
-   → 지표 일치도를 수치로 제시 (예: "16개 중 12개 상승 지지")
-
-10. **confidence_reason_en (English)**: 100-150 chars
-
-11. **indicator_explanations (한국어)**: 17개 지표 각각 2~3문장
+8. **indicator_explanations (한국어)**: 17개 지표 각각 2~3문장, 쉬운 말로
     - btc_trend, fear_greed, long_short, open_interest, mvrv, funding_rate, active_addresses, interest_rate, treasury10y, m2, dollar_index, unemployment, cpi, vix, oil_price, yield_spread, break_even_inflation, interaction
 
-12. **indicator_explanations_en (English)**: 동일 17개
+9. **indicator_explanations_en (English)**: 동일 17개
 
 [중요]
 - 모든 설명은 **실제 지표값**으로 근거 제시
 - **BTC 추세(상승/하락)는 반드시 [핵심 지표 계산값]의 'BTC 30일/7일 변화율(%)' 부호로 판단** (btc_trend_score로 판단 금지)
 - 점수 레이블(High/Low)만 사용하지 말 것
-- 일반적인 표현 피하기 (예: "변동성이 높다" → "OI가 30% 증가했고 롱숏비율이 1.5로 상향")
+- 빈말 피하기 (예: "변동성이 높다" → "상승 베팅이 몰려 있어요 (롱숏비율 3.1)")
 - 각 필드는 정확히 JSON 형식으로 반환
 - 빠진 필드 없이 모두 작성"""
 
@@ -303,15 +326,20 @@ def _score_m2(m2_current: float, m2_30d_ago: float) -> float:
 
 
 def _score_dollar_index(dxy_current: float, dxy_30d_ago: float) -> float:
-    """달러인덱스 (0~5) - v3.0 배점 조정"""
-    if dxy_current < 95:
+    """달러인덱스 (0~5) - v3.1: 연준 광의 달러지수(DTWEXBGS) 기준
+
+    수집 데이터는 ICE DXY가 아니라 FRED DTWEXBGS(약 DXY × 1.17)다.
+    기존 DXY 기준 구간(95/100/105/110)을 광의 지수 기준으로 환산한다.
+    """
+    b = DOLLAR_BROAD_THRESHOLDS  # (111, 117, 123, 129) ≈ DXY (95, 100, 105, 110)
+    if dxy_current < b[0]:
         level_score = 4.29
-    elif dxy_current <= 100:
-        level_score = 4.29 - (dxy_current - 95) / 5.0 * 0.714
-    elif dxy_current <= 105:
-        level_score = 3.57 - (dxy_current - 100) / 5.0 * 1.429
-    elif dxy_current <= 110:
-        level_score = 2.14 - (dxy_current - 105) / 5.0 * 1.429
+    elif dxy_current <= b[1]:
+        level_score = 4.29 - (dxy_current - b[0]) / (b[1] - b[0]) * 0.714
+    elif dxy_current <= b[2]:
+        level_score = 3.57 - (dxy_current - b[1]) / (b[2] - b[1]) * 1.429
+    elif dxy_current <= b[3]:
+        level_score = 2.14 - (dxy_current - b[2]) / (b[3] - b[2]) * 1.429
     else:
         level_score = 0.0
 
@@ -348,10 +376,14 @@ def _score_mvrv(mvrv_current: float, mvrv_avg30d: float) -> float:
     return round(min(4, max(0, score)), 2)
 
 
-def _score_cpi(cpi_value: float) -> float:
-    """CPI (0~2) - v3.0 배점 조정"""
-    if cpi_value < 0 or cpi_value > 20:
-        cpi_value = 2.5
+def _score_cpi(cpi_value: Optional[float]) -> float:
+    """CPI 전년비 상승률(%) (0~2) - v3.1
+
+    v3.0까지는 CPI 지수 레벨(약 330)이 들어와 항상 2.5%로 대체되는 버그가 있었다.
+    이제 cpiYoY(전년비 %)만 받는다. 값이 없거나 비정상이면 중립 1.0점.
+    """
+    if cpi_value is None or cpi_value < -5 or cpi_value > 20:
+        return 1.0
 
     if cpi_value <= 2.0:
         score = 2.0
@@ -520,8 +552,8 @@ def detect_regime(crypto_values: Dict, macro_values: Dict) -> Dict:
     fear_greed = crypto_values.get("fear_greed_current", 50)
     oi_change30d = crypto_values.get("oi_change30d", 0)
     interest_rate = macro_values.get("interest_rate_current", 3.0)
-    dxy_current = macro_values.get("dxy_current", 100)
-    dxy_30d_ago = macro_values.get("dxy_30d_ago", 100)
+    dxy_current = macro_values.get("dxy_current", 120)
+    dxy_30d_ago = macro_values.get("dxy_30d_ago", 120)
 
     dxy_trend = dxy_current - dxy_30d_ago
 
@@ -533,7 +565,7 @@ def detect_regime(crypto_values: Dict, macro_values: Dict) -> Dict:
         dip_buy_score += 0.3
     if oi_change30d < 0:
         dip_buy_score += 0.2
-    if dxy_trend <= 1:
+    if dxy_trend <= DOLLAR_BROAD_TREND_STEP:
         dip_buy_score += 0.2
     dip_buy_strength = min(1.0, dip_buy_score)
 
@@ -551,9 +583,9 @@ def detect_regime(crypto_values: Dict, macro_values: Dict) -> Dict:
     risk_off_score = 0.0
     if interest_rate > 4.5:
         risk_off_score += 0.3
-    if dxy_current > 103:
+    if dxy_current > DOLLAR_BROAD_STRONG:
         risk_off_score += 0.3
-    if dxy_trend > 1:
+    if dxy_trend > DOLLAR_BROAD_TREND_STEP:
         risk_off_score += 0.4
     risk_off_strength = min(1.0, risk_off_score)
 
@@ -695,9 +727,38 @@ def _ensure_field(obj: Dict, key: str, default_value) -> None:
 # ScoreAnalyzer 클래스
 # ============================================================================
 
+def _is_reasoning_model(model: str) -> bool:
+    """추론형 모델(gpt-5*, o1/o3/o4 계열) 여부 판별. 이름에 'chat'이 포함된 모델은 비추론형으로 취급"""
+    name = (model or "").lower()
+    if "chat" in name:
+        return False
+    return name.startswith(("gpt-5", "o1", "o3", "o4"))
+
+
 class ScoreAnalyzer:
-    def __init__(self, model: str = "gpt-4-turbo"):
-        self.llm = ChatOpenAI(model=model, temperature=0.7)
+    def __init__(self, model: str = None):
+        model = model or os.getenv("OPENAI_MODEL", DEFAULT_MODEL)
+
+        llm_kwargs = {
+            "model": model,
+            "timeout": float(os.getenv("OPENAI_TIMEOUT", "90")),
+            "max_retries": 1,
+            # JSON 모드: 응답을 항상 JSON 객체로 강제 (프롬프트에 'JSON' 문구 포함 필요)
+            "model_kwargs": {"response_format": {"type": "json_object"}},
+        }
+
+        reasoning_effort = None
+        if _is_reasoning_model(model):
+            # 추론형 모델은 temperature 미지원 → reasoning_effort만 전달 (빈 값이면 미전송)
+            reasoning_effort = os.getenv("OPENAI_REASONING_EFFORT", DEFAULT_REASONING_EFFORT)
+            if reasoning_effort:
+                llm_kwargs["reasoning_effort"] = reasoning_effort
+        else:
+            llm_kwargs["temperature"] = float(os.getenv("OPENAI_TEMPERATURE", "0.7"))
+
+        self.model_name = model
+        self.llm = ChatOpenAI(**llm_kwargs)
+        print(f"🤖 LLM 모델: {model} (reasoning_effort={reasoning_effort or '미전송'})")
 
     def analyze(self, date: str, crypto_data_json: str, macro_data_json: str, score_data: Dict = None) -> Dict:
         """종합 분석
@@ -804,6 +865,12 @@ class ScoreAnalyzer:
         ]
 
         response = self.llm.invoke(messages)
+
+        # 출력 토큰 한도 도달로 응답이 잘린 경우 경고 (JSON 파싱 실패 진단용)
+        finish_reason = (getattr(response, "response_metadata", None) or {}).get("finish_reason")
+        if finish_reason == "length":
+            print(f"⚠️  LLM 응답이 토큰 한도로 잘렸습니다 (finish_reason=length, model={self.model_name})")
+
         llm_response = self._parse_llm_response(response.content, confidence_label)
 
         # 11. 결과 구성
@@ -837,6 +904,12 @@ class ScoreAnalyzer:
             **indicator_scores,
 
             # 분석 설명 (v5.0: 연결 해석 중심, analysis_summary 제거)
+            # v5.1: 결론 한 줄 + 지켜볼 것 (리포트 가독성 개선)
+            "headline": llm_response.get("headline", ""),
+            "headline_en": llm_response.get("headline_en", ""),
+            "watch_point": llm_response.get("watch_point", ""),
+            "watch_point_en": llm_response.get("watch_point_en", ""),
+
             "cross_indicator_analysis": llm_response.get("cross_indicator_analysis", ""),
             "cross_indicator_analysis_en": llm_response.get("cross_indicator_analysis_en", ""),
             "signal_rationale": llm_response.get("signal_rationale", ""),
@@ -886,8 +959,9 @@ class ScoreAnalyzer:
             f"활성주소: {int(g(crypto_current, 'active_addresses_current', 0)):,} (30일 평균 {int(g(crypto_current, 'active_addresses_avg30d', 0)):,})",
             f"기준금리: {g(macro_current, 'interest_rate_current', 3.0):.2f}%",
             f"10년물금리: {g(macro_current, 'treasury10y', 4.0):.2f}%",
-            f"달러인덱스(DXY): {g(macro_current, 'dxy_current', 100):.2f} (30일 전 {g(macro_current, 'dxy_30d_ago', 100):.2f})",
-            f"CPI: {g(macro_current, 'cpi', 2.5):.2f}%",
+            f"달러인덱스(연준 광의 지수, DXY 아님·약 120이 보통 수준): {g(macro_current, 'dxy_current', 120):.2f} (30일 전 {g(macro_current, 'dxy_30d_ago', 120):.2f})",
+            (f"CPI 전년비 상승률: {macro_current['cpi_yoy']:.2f}%" if macro_current.get("cpi_yoy") is not None
+             else "CPI 전년비 상승률: 데이터 없음 (CPI는 언급하지 마세요)"),
             f"VIX: {g(macro_current, 'vix', 20.0):.2f}",
             f"WTI유가: ${g(macro_current, 'oil_price', 70.0):.2f}",
             f"금리차(T10Y2Y): {yield_spread:+.2f}% (음수=장단기 역전=침체 신호)",
@@ -933,15 +1007,15 @@ class ScoreAnalyzer:
                 macro_30d_ago.get("m2", 22000)
             ),
             "dollar_index_score": _score_dollar_index(
-                macro_current.get("dxy_current", 100),
-                macro_30d_ago.get("dxy", 100)
+                macro_current.get("dxy_current", 120),
+                macro_30d_ago.get("dxy", 120)
             ),
             "unemployment_score": _score_unemployment(
                 macro_current.get("unemployment_current", 4.0),
                 macro_30d_ago.get("unemployment", 4.0)
             ),
             "cpi_score": _score_cpi(
-                macro_current.get("cpi", 2.5)
+                macro_current.get("cpi_yoy")
             ),
             "mvrv_score": _score_mvrv(
                 crypto_current.get("mvrv_current", 1.0),
@@ -1021,6 +1095,11 @@ class ScoreAnalyzer:
             ]
 
             # v5.0 신규 필드들 보완 (없으면 기본값)
+            # v5.1 신규 필드: 없으면 빈 문자열 (앱이 기존 문단으로 폴백)
+            _ensure_field(parsed, "headline", "")
+            _ensure_field(parsed, "headline_en", "")
+            _ensure_field(parsed, "watch_point", "")
+            _ensure_field(parsed, "watch_point_en", "")
             _ensure_field(parsed, "cross_indicator_analysis",
                          "주요 지표들 간의 관계를 분석했습니다. 현재 시장은 크립토와 매크로 환경의 상이한 신호를 보이고 있으며, 이로 인해 투자 신호에 제약이 발생하고 있습니다.")
             _ensure_field(parsed, "cross_indicator_analysis_en",
@@ -1056,6 +1135,8 @@ class ScoreAnalyzer:
 
         except json.JSONDecodeError as e:
             print(f"⚠️  JSON 파싱 실패: {e}")
+            # 진단용: 원본 응답 앞 500자 출력
+            print(f"   원본 응답(앞 500자): {str(raw_response)[:500]!r}")
 
             # 기본값 반환 (v5.0 모든 필드 포함, v3.0 6개 신규 지표 포함)
             required_indicators = [
@@ -1068,6 +1149,10 @@ class ScoreAnalyzer:
             ]
 
             return {
+                "headline": "",
+                "headline_en": "",
+                "watch_point": "",
+                "watch_point_en": "",
                 "cross_indicator_analysis": "지표 간 관계 분석을 수행했습니다. (상세 분석은 원본 응답 참고)",
                 "cross_indicator_analysis_en": "Indicator relationship analysis performed. (See raw response for details)",
                 "signal_rationale": "신호 근거 분석을 수행했습니다. (상세 분석은 원본 응답 참고)",

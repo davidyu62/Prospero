@@ -150,7 +150,10 @@ struct MacroDashboardView: View {
             }
             put(.interestRate, r.interestRates)
             put(.treasury10y, r.treasury10ys)
-            put(.cpi, r.cpis.map { $0 / 100.0 })  // 카드 rawValue와 동일 단위(%)
+            // CPI는 전년비 상승률(%)만 그린다. 하루라도 값이 없으면 날짜 축이 어긋나므로 그리지 않고 스텁 폴백
+            if let yoys = r.cpiYoYs, yoys.count == r.dates.count, !yoys.contains(where: { $0 == nil }) {
+                put(.cpi, yoys.compactMap { $0 })
+            }
             put(.m2, r.m2s)
             put(.unemployment, r.unemployments)
             put(.dollarIndex, r.dollarIndices)
@@ -218,8 +221,12 @@ struct MacroDashboardView: View {
                 let interestRateChange = calculatePercentageChange(current: data.interestRate ?? 0.0, previous: previousData?.interestRate ?? 0.0)
                 let treasury10yValue = data.treasury10y ?? 0.0
                 let treasury10yChange = calculatePercentageChange(current: data.treasury10y ?? 0.0, previous: previousData?.treasury10y ?? 0.0)
-                let cpiValue = data.cpi ?? 0.0
-                let cpiChange = calculatePercentageChange(current: data.cpi ?? 0.0, previous: previousData?.cpi ?? 0.0)
+                // CPI: 지수 레벨(data.cpi)이 아니라 전년비 상승률(cpiYoY)을 표시. 변화는 %p 차이
+                let cpiYoY = data.cpiYoY
+                let cpiYoYChange: Double? = {
+                    guard let cur = data.cpiYoY, let prev = previousData?.cpiYoY else { return nil }
+                    return cur - prev
+                }()
                 let m2Value = data.m2 ?? 0.0
                 let m2Change = calculatePercentageChange(current: data.m2 ?? 0.0, previous: previousData?.m2 ?? 0.0)
                 let unemploymentValue = data.unemployment ?? 0.0
@@ -238,10 +245,10 @@ struct MacroDashboardView: View {
                 dashboardData = MacroDashboardData(
                     interestRate: MacroMetric(title: "Interest Rate", subtitle: "Federal Funds Rate", value: String(format: "%.2f%%", interestRateValue), change: formatChange(interestRateChange), changeIsPositive: interestRateChange >= 0, rawValue: interestRateValue),
                     treasury10y: MacroMetric(title: "10Y Treasury", subtitle: "Yield", value: String(format: "%.2f%%", treasury10yValue), change: formatChange(treasury10yChange), changeIsPositive: treasury10yChange >= 0, rawValue: treasury10yValue),
-                    cpi: MacroMetric(title: "CPI", subtitle: "Consumer Price Index", value: String(format: "%.2f%%", cpiValue / 100.0), change: formatChange(cpiChange), changeIsPositive: cpiChange >= 0, rawValue: cpiValue / 100.0),
+                    cpi: MacroMetric(title: "CPI", subtitle: "YoY", value: cpiYoY.map { String(format: "%.2f%%", $0) } ?? "—", change: cpiYoYChange.flatMap { $0 != 0 ? String(format: "%+.2f%%p", $0) : nil }, changeIsPositive: cpiYoYChange.map { $0 <= 0 }, rawValue: cpiYoY),  // 물가 하락 = 좋음
                     m2: MacroMetric(title: "M2 Money Supply", subtitle: "Billions USD", value: formatM2(m2Value), change: formatChange(m2Change), changeIsPositive: m2Change >= 0, rawValue: m2Value),
                     unemployment: MacroMetric(title: "Unemployment", subtitle: "Rate", value: String(format: "%.2f%%", unemploymentValue), change: formatChange(unemploymentChange), changeIsPositive: unemploymentChange >= 0, rawValue: unemploymentValue),
-                    dollarIndex: MacroMetric(title: "Dollar Index", subtitle: "DXY", value: String(format: "%.2f", dollarIndexValue), change: formatChange(dollarIndexChange), changeIsPositive: dollarIndexChange >= 0, rawValue: dollarIndexValue),
+                    dollarIndex: MacroMetric(title: "Dollar Index", subtitle: "Fed Broad Index", value: String(format: "%.2f", dollarIndexValue), change: formatChange(dollarIndexChange), changeIsPositive: dollarIndexChange >= 0, rawValue: dollarIndexValue),
                     vix: MacroMetric(title: "VIX", subtitle: "Volatility Index", value: String(format: "%.2f", vixValue), change: formatChange(vixChange), changeIsPositive: vixChange <= 0, rawValue: vixValue),  // v3.0 신규: 음수(하락) = 좋음
                     oilPrice: MacroMetric(title: "Oil Price", subtitle: "WTI Crude", value: String(format: "$%.2f", oilPriceValue), change: formatChange(oilPriceChange), changeIsPositive: oilPriceChange >= 0, rawValue: oilPriceValue),  // v3.0 신규
                     yieldSpread: MacroMetric(title: "Yield Spread", subtitle: "T10Y2Y", value: String(format: "%+.2f%%", yieldSpreadValue), change: yieldSpreadChange != 0 ? String(format: "%+.2f%%", yieldSpreadChange) : nil, changeIsPositive: yieldSpreadChange >= 0, rawValue: yieldSpreadValue),  // v3.0 신규
@@ -265,10 +272,10 @@ struct MacroDashboardView: View {
                 dashboardData = MacroDashboardData(
                     interestRate: MacroMetric(title: "Interest Rate", subtitle: "Federal Funds Rate", value: "0.00%", change: nil, changeIsPositive: nil),
                     treasury10y: MacroMetric(title: "10Y Treasury", subtitle: "Yield", value: "0.00%", change: nil, changeIsPositive: nil),
-                    cpi: MacroMetric(title: "CPI", subtitle: "Consumer Price Index", value: "0.00%", change: nil, changeIsPositive: nil),
+                    cpi: MacroMetric(title: "CPI", subtitle: "YoY", value: "0.00%", change: nil, changeIsPositive: nil),
                     m2: MacroMetric(title: "M2 Money Supply", subtitle: "Billions USD", value: "0", change: nil, changeIsPositive: nil),
                     unemployment: MacroMetric(title: "Unemployment", subtitle: "Rate", value: "0.00%", change: nil, changeIsPositive: nil),
-                    dollarIndex: MacroMetric(title: "Dollar Index", subtitle: "DXY", value: "0.00", change: nil, changeIsPositive: nil),
+                    dollarIndex: MacroMetric(title: "Dollar Index", subtitle: "Fed Broad Index", value: "0.00", change: nil, changeIsPositive: nil),
                     vix: MacroMetric(title: "VIX", subtitle: "Volatility Index", value: "0.00", change: nil, changeIsPositive: nil),  // v3.0 신규
                     oilPrice: MacroMetric(title: "Oil Price", subtitle: "WTI Crude", value: "$0.00", change: nil, changeIsPositive: nil),  // v3.0 신규
                     yieldSpread: MacroMetric(title: "Yield Spread", subtitle: "T10Y2Y", value: "+0.00%", change: nil, changeIsPositive: nil),  // v3.0 신규
@@ -301,7 +308,7 @@ struct MacroDashboardView: View {
                 ),
                 cpi: MacroMetric(
                     title: "CPI",
-                    subtitle: "Consumer Price Index",
+                    subtitle: "YoY",
                     value: "0.00%",
                     change: nil,
                     changeIsPositive: nil
@@ -322,7 +329,7 @@ struct MacroDashboardView: View {
                 ),
                 dollarIndex: MacroMetric(
                     title: "Dollar Index",
-                    subtitle: "DXY",
+                    subtitle: "Fed Broad Index",
                     value: "0.00",
                     change: nil,
                     changeIsPositive: nil

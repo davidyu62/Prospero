@@ -124,7 +124,8 @@ def _item_to_macro(item: dict) -> dict:
     return {
         "interestRate": _n_to_float(item.get("interestRate")),
         "treasury10y": _n_to_float(item.get("treasury10y")),
-        "cpi": _n_to_float(item.get("cpi")),
+        "cpi": _n_to_float(item.get("cpi")),  # CPI 지수 레벨 (약 330)
+        "cpiYoY": _n_to_float(item.get("cpiYoY")),  # CPI 전년비 상승률(%), 수집기 v3.1부터 저장
         "m2": _n_to_float(item.get("m2")),
         "unemployment": _n_to_float(item.get("unemployment")),
         "dollarIndex": _n_to_float(item.get("dollarIndex")),
@@ -246,6 +247,10 @@ def _item_to_ai_analysis(item: dict) -> dict:
         "cpi_score": _n_to_float(item.get("cpi_score")) or 0,
         "interaction_score": _n_to_float(item.get("interaction_score")) or 0,
         # v5.0 신규 필드들
+        "headline": _s_to_str(item.get("headline")) or "",  # v5.1 결론 한 줄 (구 데이터는 빈값)
+        "headline_en": _s_to_str(item.get("headline_en")) or "",
+        "watch_point": _s_to_str(item.get("watch_point")) or "",  # v5.1 지켜볼 것
+        "watch_point_en": _s_to_str(item.get("watch_point_en")) or "",
         "cross_indicator_analysis": _s_to_str(item.get("cross_indicator_analysis")) or "",
         "cross_indicator_analysis_en": _s_to_str(item.get("cross_indicator_analysis_en")) or "",
         "signal_rationale": _s_to_str(item.get("signal_rationale")) or "",
@@ -358,6 +363,7 @@ def get_macro_data_range(date: str, days: int = 30) -> dict:
         "interestRates": [d["interestRate"] for d in data_list],
         "treasury10ys": [d["treasury10y"] for d in data_list],
         "cpis": [d["cpi"] for d in data_list],
+        "cpiYoYs": [d["cpiYoY"] for d in data_list],  # 값 없는 날은 null
         "m2s": [d["m2"] for d in data_list],
         "unemployments": [d["unemployment"] for d in data_list],
         "dollarIndices": [d["dollarIndex"] for d in data_list],
@@ -423,6 +429,7 @@ def get_macro_data_monthly(date: str, months: int = 6) -> dict:
         "interestRates": [d["interestRate"] for d in data_list],
         "treasury10ys": [d["treasury10y"] for d in data_list],
         "cpis": [d["cpi"] for d in data_list],
+        "cpiYoYs": [d["cpiYoY"] for d in data_list],  # 값 없는 날은 null
         "m2s": [d["m2"] for d in data_list],
         "unemployments": [d["unemployment"] for d in data_list],
         "dollarIndices": [d["dollarIndex"] for d in data_list],
@@ -440,6 +447,7 @@ def _item_to_macro_with_date(date: str, item: dict) -> dict:
         "interestRate": _n_to_float(item.get("interestRate")) or 0,
         "treasury10y": _n_to_float(item.get("treasury10y")) or 0,
         "cpi": _n_to_float(item.get("cpi")) or 0,
+        "cpiYoY": _n_to_float(item.get("cpiYoY")),  # 없으면 None (0%와 구분)
         "m2": _n_to_float(item.get("m2")) or 0,
         "unemployment": _n_to_float(item.get("unemployment")) or 0,
         "dollarIndex": _n_to_float(item.get("dollarIndex")) or 0,
