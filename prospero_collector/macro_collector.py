@@ -114,20 +114,25 @@ def _fetch_fred_single_date(series_id: str, date: str, api_key: str, units: str 
 
 
 def _fetch_fred_date_range(series_id: str, start: str, end: str, api_key: str, units: str = "lin") -> Optional[Decimal]:
-    """날짜 범위에서 최신 관측값 조회 (주말/휴일 시 이전 영업일 데이터)"""
+    """날짜 범위에서 값이 있는 최신 관측값 조회 (주말/휴일 시 이전 영업일 데이터)
+
+    최신 관측값이 '.'(결측)일 수 있다. 예: 2025년 10월 CPI가 셧다운으로 발표되지 않아
+    2026년 10월 CPI 전년비(pc1)는 계산 불가('.'). 이때는 그 이전의 값 있는 관측값을 쓴다.
+    """
     url = (
         f"https://api.stlouisfed.org/fred/series/observations"
         f"?series_id={series_id}&api_key={api_key}&file_type=json&units={units}"
         f"&observation_start={start}&observation_end={end}"
-        f"&sort_order=desc&limit=1"
+        f"&sort_order=desc&limit=10"
     )
     r = requests.get(url, timeout=15)
     r.raise_for_status()
     data = r.json()
-    observations = data.get("observations", [])
-    if not observations:
-        return None
-    return _parse_observation(observations[0])
+    for obs in data.get("observations", []):
+        value = _parse_observation(obs)
+        if value is not None:
+            return value
+    return None
 
 
 def _parse_observation(obs: dict) -> Optional[Decimal]:
