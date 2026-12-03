@@ -135,6 +135,8 @@ struct ReadingRow: View {
     var statusColor: Color? = nil
     var interpretation: IndicatorInterpretation? = nil
     var spark: [Double]? = nil
+    /// 추세 실데이터가 없을 때 스파크 자리에 보일 문구 (nil이면 비워 둠: 불러오는 중)
+    var sparkPlaceholder: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -181,7 +183,7 @@ struct ReadingRow: View {
                     }
                 }
 
-                if interpretation != nil || spark != nil {
+                if interpretation != nil || spark != nil || sparkPlaceholder != nil {
                     HStack(alignment: .center, spacing: 14) {
                         if let interp = interpretation {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -200,6 +202,12 @@ struct ReadingRow: View {
                             TrendChartView(values: spark, mode: .spark, height: 26)
                                 .frame(width: 84)
                                 .accessibilityHidden(true)
+                        } else if let sparkPlaceholder {
+                            Text(sparkPlaceholder)
+                                .font(PFont.micro)
+                                .foregroundColor(theme.tertiaryText)
+                                .lineLimit(1)
+                                .frame(width: 84, height: 26, alignment: .trailing)
                         }
                     }
                 }
@@ -414,5 +422,34 @@ extension IndicatorSentiment {
         case .warning: return "exclamationmark.triangle.fill"
         case .neutral: return "arrow.right"
         }
+    }
+}
+
+// MARK: - 추세 데이터 없음 표시
+/// 추세 실데이터가 없을 때 쓰는 문구. 가짜(예시) 추이는 그리지 않는다.
+enum HistoryPlaceholder {
+    static func text(kor: Bool) -> String { kor ? "데이터 쌓는 중" : "Collecting data" }
+    static func detail(kor: Bool) -> String {
+        kor ? "추세 데이터를 쌓는 중이에요. 며칠 뒤 다시 확인해 주세요."
+            : "We're still collecting trend data. Check back in a few days."
+    }
+}
+
+/// 큰 추세 그래프 자리 표시. 불러오는 중이면 빈 자리, 불러왔는데 없으면 '데이터 쌓는 중'.
+struct TrendPlaceholder: View {
+    @ObservedObject var theme: ThemeManager
+    let height: CGFloat
+    let pending: Bool
+    @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
+
+    var body: some View {
+        ZStack {
+            if !pending {
+                Text(HistoryPlaceholder.text(kor: selectedLanguage == "KOR"))
+                    .font(PFont.micro)
+                    .foregroundColor(theme.tertiaryText)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
     }
 }

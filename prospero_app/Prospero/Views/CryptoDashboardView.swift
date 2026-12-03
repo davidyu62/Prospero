@@ -16,7 +16,8 @@ struct CryptoDashboardView: View {
     @State private var isDataLoaded = false               // 첫 실데이터 로드 완료 여부(로드 전 스켈레톤 표시)
     @State private var errorMessage: String?
     @State private var selectedMetric: CryptoMetric?      // 모든 지표 카드 → 통합 상세 시트
-    @State private var histories: [String: [Double]] = [:] // 지표 key.rawValue → 30일 실데이터(없으면 스텁 폴백)
+    @State private var histories: [String: [Double]] = [:] // 지표 key.rawValue → 30일 실데이터(없으면 '데이터 쌓는 중')
+    @State private var historyLoaded = false              // 30일 추세 조회 완료 여부(성공·실패 모두). 완료 전엔 빈 자리
     @State private var historyEndDate: Date? = nil          // 30일 히스토리 마지막 날짜(X축 날짜 표기용)
     @State private var historyDates: [String: [Date]] = [:]  // 지표 key.rawValue → 값과 짝지은 실제 날짜(오래된→최신, X축용). 누락일 제외로 지표마다 다를 수 있음
     @State private var updatedTime: String = ""
@@ -73,13 +74,13 @@ struct CryptoDashboardView: View {
 
                 if isDataLoaded {
                     // 히어로: BTC 가격 (카드 없이 배경 위에 직접)
-                    BitcoinHero(data: dashboardData.bitcoin, history: histories["btcPrice"], theme: theme) {
+                    BitcoinHero(data: dashboardData.bitcoin, history: histories["btcPrice"], historyPending: !historyLoaded, theme: theme) {
                         selectedMetric = bitcoinMetric
                     }
                     .padding(.top, 18)
 
                     // 시그니처: 공포탐욕 기압계
-                    FearGreedCard(data: dashboardData.fearGreed, history: histories["fearGreed"], theme: theme) {
+                    FearGreedCard(data: dashboardData.fearGreed, history: histories["fearGreed"], historyPending: !historyLoaded, theme: theme) {
                         selectedMetric = fearGreedMetric
                     }
                     .padding(.top, 28)
@@ -119,12 +120,12 @@ struct CryptoDashboardView: View {
     }
 
     private func metricRow(_ metric: CryptoMetric) -> MetricCard {
-        MetricCard(metric: metric, history: history(for: metric), theme: theme) {
+        MetricCard(metric: metric, history: history(for: metric), historyPending: !historyLoaded, theme: theme) {
             selectedMetric = metric
         }
     }
 
-    // 지표 카드의 30일 실데이터 조회(없으면 nil → 카드가 스텁으로 폴백)
+    // 지표 카드의 30일 실데이터 조회(없으면 nil → "데이터 쌓는 중")
     private func history(for metric: CryptoMetric) -> [Double]? {
         guard let key = IndicatorInterpreter.key(forTitle: metric.title) else { return nil }
         return histories[key.rawValue]
@@ -199,9 +200,8 @@ struct CryptoDashboardView: View {
         }
     }
     
-    // 30일 범위 데이터를 받아 지표 key별 배열로 저장한다. 실패하면 비워 카드가 스텁으로 폴백.
+    // 30일 범위 데이터를 받아 지표 key별 배열로 저장한다. 실패하면 비워 카드에 '데이터 쌓는 중'을 표시(가짜 추이 없음).
     private func loadHistory(endDate: String) async {
-        // 실패(스텁 폴백) 시에도 X축 날짜가 나오도록 요청 종료일을 먼저 설정
         let fmt0 = DateFormatter()
         fmt0.dateFormat = "yyyyMMdd"
         fmt0.timeZone = TimeZone(identifier: "UTC")
@@ -236,10 +236,11 @@ struct CryptoDashboardView: View {
             if let last = allDates.compactMap({ $0 }).last { historyEndDate = last }
             print("✅ 30일 범위 데이터 로드 완료 - \(r.dates.count)일")
         } catch {
-            print("⚠️ 30일 범위 데이터 로드 실패 → 스텁 폴백: \(error)")
+            print("⚠️ 30일 범위 데이터 로드 실패 → '데이터 쌓는 중' 표시: \(error)")
             histories = [:]
             historyDates = [:]
         }
+        historyLoaded = true
     }
 
     private func loadCryptoData() async {
@@ -373,7 +374,7 @@ struct CryptoDashboardView: View {
                 print("✅ 데이터 업데이트 완료 - \(displayDate)")
                 isDataLoaded = true   // 실데이터 표시 시작(스켈레톤 종료)
 
-                // 30일 추세 실데이터 로드(실패 시 스텁 폴백)
+                // 30일 추세 실데이터 로드(실패 시 "데이터 쌓는 중" 표시)
                 await loadHistory(endDate: displayDate)
             } else {
                 print("⚠️ requestDate·previousDate 모두 nil. 데이터 없음.")
@@ -522,17 +523,18 @@ struct CryptoDashboardView: View {
 /// BTC 가격 히어로. 카드 없이 배경 위에 큰 세리프 숫자로 놓는다. 센트는 작게 내려 정수부를 강조.
 struct BitcoinHero: View {
     let data: BitcoinData
-    var history: [Double]? = nil   // 30일 가격 실데이터(없으면 스텁)
+    var history: [Double]? = nil   // 30일 가격 실데이터(없으면 '데이터 쌓는 중')
+    var historyPending: Bool = false
     @ObservedObject var theme: ThemeManager
     let action: () -> Void
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
 
     private var kor: Bool { selectedLanguage == "KOR" }
 
-    // 실데이터 우선, 없으면 스텁
-    private var priceHistory: [Double] {
-        if let history, history.count >= 2 { return history }
-        return CryptoHistoryProvider.history(for: .btcPrice, current: data.price, days: 30)
+    // 실데이터만 사용 (없으면 nil → '데이터 쌓는 중')
+    private var priceHistory: [Double]? {
+        guard let history, history.count >= 2 else { return nil }
+        return history
     }
 
     private var priceParts: (whole: String, cents: String) {
@@ -585,10 +587,16 @@ struct BitcoinHero: View {
                 }
                 .foregroundColor(changeColor)
 
-                // 30일 가격 추세 (실데이터 우선, 없으면 스텁)
-                TrendChartView(values: priceHistory, mode: .spark, height: 64)
-                    .padding(.top, 14)
-                    .accessibilityHidden(true)
+                // 30일 가격 추세 (실데이터만)
+                Group {
+                    if let priceHistory {
+                        TrendChartView(values: priceHistory, mode: .spark, height: 64)
+                    } else {
+                        TrendPlaceholder(theme: theme, height: 64, pending: historyPending)
+                    }
+                }
+                .padding(.top, 14)
+                .accessibilityHidden(true)
 
                 HStack {
                     Text(kor ? "30일 전" : "30 days ago")
@@ -612,17 +620,18 @@ struct BitcoinHero: View {
 /// 앱의 시그니처: 공포탐욕 지수를 반원 기압계로 보여준다.
 struct FearGreedCard: View {
     let data: FearGreedData
-    var history: [Double]? = nil   // 30일 지수 실데이터(없으면 스텁)
+    var history: [Double]? = nil   // 30일 지수 실데이터(없으면 '데이터 쌓는 중')
+    var historyPending: Bool = false
     @ObservedObject var theme: ThemeManager
     var action: () -> Void = {}
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
 
     private var kor: Bool { selectedLanguage == "KOR" }
 
-    // 실데이터 우선, 없으면 스텁
-    private var indexHistory: [Double] {
-        if let history, history.count >= 2 { return history }
-        return CryptoHistoryProvider.history(for: .fearGreed, current: Double(data.value), days: 30)
+    // 실데이터만 사용 (없으면 nil → '데이터 쌓는 중')
+    private var indexHistory: [Double]? {
+        guard let history, history.count >= 2 else { return nil }
+        return history
     }
 
     private var localization: Localization {
@@ -673,8 +682,14 @@ struct FearGreedCard: View {
 
                 // 30일 추세
                 VStack(spacing: 6) {
-                    TrendChartView(values: indexHistory, mode: .spark, yDomainOverride: 0...100)
-                        .accessibilityHidden(true)
+                    Group {
+                        if let indexHistory {
+                            TrendChartView(values: indexHistory, mode: .spark, yDomainOverride: 0...100)
+                        } else {
+                            TrendPlaceholder(theme: theme, height: 32, pending: historyPending)
+                        }
+                    }
+                    .accessibilityHidden(true)
                     HStack {
                         Text(kor ? "30일 추세" : "30-day trend")
                         Spacer()
@@ -700,7 +715,8 @@ struct FearGreedCard: View {
 /// 크립토 지표 한 줄 (ReadingRow 기반)
 struct MetricCard: View {
     let metric: CryptoMetric
-    var history: [Double]? = nil   // 30일 실데이터(없으면 스텁)
+    var history: [Double]? = nil   // 30일 실데이터(없으면 '데이터 쌓는 중')
+    var historyPending: Bool = false
     @ObservedObject var theme: ThemeManager
     var action: () -> Void = {}
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
@@ -726,6 +742,7 @@ struct MetricCard: View {
             changeColor: metric.changeIsPositive.map { $0 ? theme.bull : theme.bear },
             interpretation: interpretation,
             spark: sparkline,
+            sparkPlaceholder: (sparkline == nil && !historyPending) ? HistoryPlaceholder.text(kor: selectedLanguage == "KOR") : nil,
             action: action
         )
     }
@@ -740,12 +757,10 @@ struct MetricCard: View {
         return IndicatorInterpreter.interpret(key, value: raw, trend: trend, language: selectedLanguage)
     }
 
-    // 30일 추세 스파크라인 데이터. 실데이터(history) 우선, 없으면 스텁 폴백.
+    // 30일 추세 스파크라인 데이터. 실데이터만 (없으면 nil)
     private var sparkline: [Double]? {
-        guard let key = IndicatorInterpreter.key(forTitle: metric.title),
-              let raw = metric.rawValue else { return nil }
-        if let history, history.count >= 2 { return history }
-        return CryptoHistoryProvider.history(for: key, current: raw, days: 30)
+        guard let history, history.count >= 2 else { return nil }
+        return history
     }
 }
 

@@ -25,7 +25,7 @@ extension MacroMetric: DetailableMetric {}
 
 struct MetricDetailSheet: View {
     let metric: any DetailableMetric
-    let history: [Double]?          // 30일 실데이터(없으면 스텁)
+    let history: [Double]?          // 실데이터(없으면 nil → "데이터 쌓는 중")
     var isMacro: Bool = false       // 지표명 로컬라이즈 도메인(크립토/매크로) 구분
     var endDate: Date? = nil        // 히스토리 마지막 지점의 실제 날짜(X축 날짜 표기용)
     var historyDates: [Date]? = nil // 실데이터 각 지점의 실제 날짜(values와 정렬). 매크로 월별 등 비연속 지점용.
@@ -61,14 +61,11 @@ struct MetricDetailSheet: View {
     // 실데이터 사용 여부(2점 이상이면 실데이터)
     private var usingRealData: Bool { (history?.count ?? 0) >= 2 }
 
-    // 매크로는 최근 6개월 월별(6개 지점), 크립토는 30일 뷰. (스텁 폴백 시 생성 지점 수)
-    private var historyDays: Int { isMacro ? 6 : 30 }
-
-    // 전체 히스토리. 실데이터 우선, 없으면 스텁. (크립토) 7일 뷰는 뒤에서 7개를 잘라 씀.
+    // 전체 히스토리. 실데이터만 사용하고 없으면 nil → '데이터 쌓는 중' (가짜 추이는 그리지 않음).
+    // (크립토) 7일 뷰는 뒤에서 7개를 잘라 씀.
     private var fullHistory: [Double]? {
-        if let history, history.count >= 2 { return history }
-        guard let key, let raw = metric.rawValue else { return nil }
-        return CryptoHistoryProvider.history(for: key, current: raw, days: historyDays)
+        guard let history, history.count >= 2 else { return nil }
+        return history
     }
     private var shownHistory: [Double] {
         guard let h = fullHistory else { return [] }
@@ -79,14 +76,14 @@ struct MetricDetailSheet: View {
     // X축 날짜 라벨 포맷 — 매크로는 월 단위, 크립토는 월/일
     private var axisDateFormat: String { isMacro ? (kor ? "M월" : "MMM") : "M/d" }
 
-    // X축 실제 날짜. 실데이터면 응답의 실제 날짜(매크로=월별 6개), 스텁이면 endDate에서 파생.
+    // X축 실제 날짜. 실데이터면 응답의 실제 날짜(매크로=월별 6개), 날짜 배열이 없으면 endDate에서 파생.
     private var shownDates: [Date]? {
         // 실데이터: 응답 날짜 배열 사용(values와 정렬)
         if usingRealData, let hd = historyDates, hd.count == (history?.count ?? -1), hd.count >= 2 {
             if isMacro { return hd }
             return range == .week ? Array(hd.suffix(7)) : hd
         }
-        // 스텁 폴백
+        // 실데이터에 날짜 배열이 없을 때: endDate에서 날짜를 역산
         guard let end = endDate else { return nil }
         let n = shownHistory.count
         guard n >= 2 else { return nil }
@@ -205,13 +202,8 @@ struct MetricDetailSheet: View {
                     .surface(theme, radius: 16)
                 }
 
-                if !usingRealData {
-                    Text(kor ? "* 추세 데이터는 준비 중이며 현재는 예시 값입니다." : "* Trend data is a placeholder for now.")
-                        .font(.system(size: 11))
-                        .foregroundColor(theme.tertiaryText)
-                }
             } else {
-                Text(kor ? "추세 데이터를 불러올 수 없습니다." : "Trend data unavailable.")
+                Text(HistoryPlaceholder.detail(kor: kor))
                     .font(.system(size: 13))
                     .foregroundColor(theme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .center)

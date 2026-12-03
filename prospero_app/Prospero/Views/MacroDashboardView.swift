@@ -13,6 +13,7 @@ import UIKit
 enum MacroDashboardCache {
     static var data: MacroDashboardData?
     static var histories: [String: [Double]] = [:]
+    static var historyLoaded = false
     static var historyDates: [Date] = []
     static var historyEndDate: Date?
     static var updatedTime: String = ""
@@ -25,7 +26,8 @@ struct MacroDashboardView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var selectedMacroMetric: MacroMetric?   // 모든 지표 카드 → 통합 상세 시트
-    @State private var histories: [String: [Double]] = MacroDashboardCache.histories // 지표 key.rawValue → 실데이터(없으면 스텁 폴백)
+    @State private var histories: [String: [Double]] = MacroDashboardCache.histories // 지표 key.rawValue → 실데이터(없으면 '데이터 쌓는 중')
+    @State private var historyLoaded = MacroDashboardCache.historyLoaded             // 추세 조회 완료 여부(성공·실패 모두). 완료 전엔 빈 자리
     @State private var historyEndDate: Date? = MacroDashboardCache.historyEndDate     // 히스토리 마지막 날짜(X축 날짜 표기용)
     @State private var historyDates: [Date] = MacroDashboardCache.historyDates        // 6개월 월별 실제 날짜(오래된→최신)
     @State private var updatedTime: String = MacroDashboardCache.updatedTime
@@ -115,7 +117,7 @@ struct MacroDashboardView: View {
     }
     
     private func row(_ metric: MacroMetric, _ status: Color) -> MacroMetricCard {
-        MacroMetricCard(metric: metric, valueColor: status, history: history(for: metric), theme: theme) {
+        MacroMetricCard(metric: metric, valueColor: status, history: history(for: metric), historyPending: !historyLoaded, theme: theme) {
             selectedMacroMetric = metric
         }
     }
@@ -129,15 +131,15 @@ struct MacroDashboardView: View {
         }
     }
 
-    // 지표 카드의 30일 실데이터 조회(없으면 nil → 카드가 스텁으로 폴백)
+    // 지표 카드의 실데이터 조회(없으면 nil → '데이터 쌓는 중')
     private func history(for metric: MacroMetric) -> [Double]? {
         guard let key = IndicatorInterpreter.key(forTitle: metric.title) else { return nil }
         return histories[key.rawValue]
     }
 
-    // 최근 6개월 '각 달 1일' 데이터를 받아 지표 key별 배열로 저장한다. 실패하면 비워 카드가 스텁으로 폴백.
+    // 최근 6개월 '각 달 1일' 데이터를 받아 지표 key별 배열로 저장한다. 실패하면 비워 카드에 '데이터 쌓는 중' 표시.
     private func loadMacroHistory(endDate: String) async {
-        // 실패(스텁 폴백) 시에도 X축 날짜가 나오도록 요청 종료일을 먼저 설정
+        // 실패 시에도 X축 기준일이 남도록 요청 종료일을 먼저 설정
         let fmt0 = DateFormatter()
         fmt0.dateFormat = "yyyyMMdd"
         fmt0.timeZone = TimeZone(identifier: "UTC")
@@ -150,7 +152,7 @@ struct MacroDashboardView: View {
             }
             put(.interestRate, r.interestRates)
             put(.treasury10y, r.treasury10ys)
-            // CPI는 전년비 상승률(%)만 그린다. 하루라도 값이 없으면 날짜 축이 어긋나므로 그리지 않고 스텁 폴백
+            // CPI는 전년비 상승률(%)만 그린다. 하루라도 값이 없으면 날짜 축이 어긋나므로 그리지 않음 → '데이터 쌓는 중'
             if let yoys = r.cpiYoYs, yoys.count == r.dates.count, !yoys.contains(where: { $0 == nil }) {
                 put(.cpi, yoys.compactMap { $0 })
             }
@@ -166,7 +168,7 @@ struct MacroDashboardView: View {
             if let last = historyDates.last { historyEndDate = last }
             print("✅ Macro 6개월 월별 데이터 로드 완료 - \(r.dates.count)개월")
         } catch {
-            print("⚠️ Macro 6개월 월별 데이터 로드 실패 → 스텁 폴백: \(error)")
+            print("⚠️ Macro 6개월 월별 데이터 로드 실패 → '데이터 쌓는 중' 표시: \(error)")
             histories = [:]
             historyDates = []
         }
@@ -257,12 +259,14 @@ struct MacroDashboardView: View {
                 print("✅ Macro 데이터 업데이트 완료 - \(displayDate)")
                 isDataLoaded = true   // 실데이터 표시 시작(스켈레톤 종료)
 
-                // 30일 추세 실데이터 로드(실패 시 스텁 폴백)
+                // 추세 실데이터 로드(실패 시 '데이터 쌓는 중' 표시, 가짜 추이 없음)
                 await loadMacroHistory(endDate: displayDate)
+                historyLoaded = true
 
                 // 재진입 시 즉시 복원용 세션 캐시 갱신
                 MacroDashboardCache.data = dashboardData
                 MacroDashboardCache.histories = histories
+                MacroDashboardCache.historyLoaded = true
                 MacroDashboardCache.historyDates = historyDates
                 MacroDashboardCache.historyEndDate = historyEndDate
                 MacroDashboardCache.updatedTime = updatedTime
@@ -495,7 +499,8 @@ struct MacroDashboardView: View {
 struct MacroMetricCard: View {
     let metric: MacroMetric
     let valueColor: Color
-    var history: [Double]? = nil   // 실데이터(없으면 스텁)
+    var history: [Double]? = nil   // 실데이터(없으면 '데이터 쌓는 중')
+    var historyPending: Bool = false
     @ObservedObject var theme: ThemeManager
     var action: () -> Void = {}
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
@@ -515,12 +520,10 @@ struct MacroMetricCard: View {
         return IndicatorInterpreter.interpret(key, value: raw, trend: trend, language: selectedLanguage)
     }
 
-    // 스파크라인 (실데이터 우선, 없으면 스텁)
+    // 스파크라인 (실데이터만, 없으면 nil)
     private var sparkline: [Double]? {
-        guard let key = IndicatorInterpreter.key(forTitle: metric.title),
-              let raw = metric.rawValue else { return nil }
-        if let history, history.count >= 2 { return history }
-        return CryptoHistoryProvider.history(for: key, current: raw, days: 30)
+        guard let history, history.count >= 2 else { return nil }
+        return history
     }
 
     var body: some View {
@@ -532,6 +535,7 @@ struct MacroMetricCard: View {
             statusColor: valueColor,
             interpretation: interpretation,
             spark: sparkline,
+            sparkPlaceholder: (sparkline == nil && !historyPending) ? HistoryPlaceholder.text(kor: selectedLanguage == "KOR") : nil,
             action: action
         )
     }
