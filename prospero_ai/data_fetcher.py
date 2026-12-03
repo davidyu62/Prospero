@@ -20,6 +20,48 @@ def _to_float_or_none(value) -> Optional[float]:
         return None
 
 
+# 크립토 지표 유효 범위 (범위 밖 값은 수집 오류로 보고 결측 처리)
+# 예: 2026.03.26 이전 openInterest는 0.08 같은 다른 단위로 저장돼 변화율이 왜곡됨
+VALID_RANGES = {
+    "openInterest": (1_000, 10_000_000),        # BTC 수량 (정상 약 10만)
+    "mvrv": (0.1, 10.0),
+    "fundingRate": (-0.01, 0.01),               # 8시간 펀딩비 (decimal)
+    "activeAddresses": (10_000, 10_000_000),
+}
+
+# 당일 값이 없을 때 이전 값을 대신 쓰는 최대 기간 (이보다 오래되면 결측 → 중립 점수)
+MAX_STALE_DAYS = 7
+
+
+def _valid_value(row: Dict, field: str) -> Optional[float]:
+    """행에서 지표값을 읽어 유효 범위 안이면 float, 아니면 None"""
+    v = _to_float_or_none(row.get(field))
+    if v is None:
+        return None
+    lo, hi = VALID_RANGES.get(field, (float("-inf"), float("inf")))
+    return v if lo <= v <= hi else None
+
+
+def _latest_valid(rows_by_date: Dict, sorted_dates: list, field: str, max_stale_days: int = MAX_STALE_DAYS) -> Optional[float]:
+    """최신 날짜부터 거슬러 올라가며 max_stale_days일 안의 첫 유효값 (sorted_dates는 최신순)"""
+    if not sorted_dates:
+        return None
+    newest = datetime.strptime(sorted_dates[0], "%Y%m%d")
+    for d in sorted_dates:
+        if (newest - datetime.strptime(d, "%Y%m%d")).days > max_stale_days:
+            break
+        v = _valid_value(rows_by_date[d], field)
+        if v is not None:
+            return v
+    return None
+
+
+def _valid_mean(rows_by_date: Dict, field: str) -> Optional[float]:
+    """기간 내 유효값 평균, 하나도 없으면 None"""
+    vals = [v for v in (_valid_value(r, field) for r in rows_by_date.values()) if v is not None]
+    return sum(vals) / len(vals) if vals else None
+
+
 class DataFetcher:
     def __init__(self, region: str = "ap-northeast-2"):
         self.dynamodb = boto3.client("dynamodb", region_name=region)
@@ -266,33 +308,33 @@ class DataFetcher:
         ]
         fear_greed_avg30d = round(sum(fear_greed_values) / len(fear_greed_values), 2) if fear_greed_values else 50
 
-        # OI 변화율
-        oi_current = float(crypto_current_raw.get("openInterest", 0) or 0)
-        oi_30d = float(crypto_30d_raw.get("openInterest", 0) or 0)
-        oi_change30d = round((oi_current - oi_30d) / oi_30d * 100, 2) if oi_30d else 0
+        # OI 변화율: 유효값끼리만 비교. 현재값은 최근 7일, 30일 전 값은 가장 오래된 7일 안에서 찾고 없으면 None(중립)
+        oi_current = _latest_valid(crypto_data, sorted_dates, "openInterest")
+        oldest = datetime.strptime(sorted_dates[-1], "%Y%m%d")
+        oi_30d = next(
+            (v for d in reversed(sorted_dates)
+             if (datetime.strptime(d, "%Y%m%d") - oldest).days <= MAX_STALE_DAYS
+             for v in [_valid_value(crypto_data[d], "openInterest")] if v is not None),
+            None,
+        )
+        oi_change30d = round((oi_current - oi_30d) / oi_30d * 100, 2) if oi_current and oi_30d else None
 
         # Macro: current / 30d_ago
         macro_current_raw = macro_data[sorted_macro_dates[0]]
         macro_30d_raw = macro_data[sorted_macro_dates[min(29, len(sorted_macro_dates) - 1)]]
 
-        # MVRV 30일 평균
-        mvrv_values = [
-            float(v["mvrv"]) for v in crypto_data.values()
-            if v.get("mvrv") is not None
-        ]
-        mvrv_current = float(crypto_current_raw.get("mvrv", 1.0) or 1.0)
-        mvrv_avg30d = round(sum(mvrv_values) / len(mvrv_values), 4) if mvrv_values else 1.0
+        # MVRV: 결측이면 최근 7일 안의 마지막 값, 그것도 없으면 None(중립 점수). 예전 기본값 1.0은 '저평가'로 읽혀 매수 쪽으로 치우쳤음
+        mvrv_current = _latest_valid(crypto_data, sorted_dates, "mvrv")
+        mvrv_avg30d = _valid_mean(crypto_data, "mvrv")
+        mvrv_avg30d = round(mvrv_avg30d, 4) if mvrv_avg30d is not None else None
 
-        # v3.0 신규: 활성 주소 30일 평균
-        active_addresses_values = [
-            float(v["activeAddresses"]) for v in crypto_data.values()
-            if v.get("activeAddresses") is not None
-        ]
-        active_addresses_current = float(crypto_current_raw.get("activeAddresses", 750000) or 750000)
-        active_addresses_avg30d = (
-            round(sum(active_addresses_values) / len(active_addresses_values), 0)
-            if active_addresses_values else 750000
-        )
+        # 펀딩비: 결측이면 최근 7일 안의 마지막 값, 없으면 None(중립)
+        funding_rate = _latest_valid(crypto_data, sorted_dates, "fundingRate")
+
+        # 활성 주소: 결측이면 최근 7일 안의 마지막 값, 없으면 None(중립). 예전 기본값 750,000은 실제 평균과 비교돼 임의 점수가 나왔음
+        active_addresses_current = _latest_valid(crypto_data, sorted_dates, "activeAddresses")
+        active_addresses_avg30d = _valid_mean(crypto_data, "activeAddresses")
+        active_addresses_avg30d = round(active_addresses_avg30d, 0) if active_addresses_avg30d is not None else None
 
         return {
             "crypto": {
@@ -303,14 +345,12 @@ class DataFetcher:
                     "fear_greed_current": float(crypto_current_raw.get("fearGreedIndex", 50) or 50),
                     "fear_greed_avg30d": fear_greed_avg30d,
                     "long_short_ratio": float(crypto_current_raw.get("longShortRatio", 1.0) or 1.0),
-                    "open_interest_change": oi_change30d,
-                    "open_interest_change30d": oi_change30d,
-                    "oi_change30d": oi_change30d,
-                    "mvrv_current": mvrv_current,
+                    "oi_change30d": oi_change30d,                 # None = 유효한 OI 없음
+                    "mvrv_current": mvrv_current,                 # None = 결측
                     "mvrv_avg30d": mvrv_avg30d,
-                    "funding_rate": float(crypto_current_raw.get("fundingRate", 0.0) or 0.0),  # NEW
-                    "active_addresses_current": int(active_addresses_current),  # NEW
-                    "active_addresses_avg30d": active_addresses_avg30d,  # NEW
+                    "funding_rate": funding_rate,                 # None = 결측
+                    "active_addresses_current": int(active_addresses_current) if active_addresses_current is not None else None,
+                    "active_addresses_avg30d": active_addresses_avg30d,
                 },
                 "30d_ago": {
                     "btcPrice": btc_30d,

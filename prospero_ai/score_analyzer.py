@@ -250,8 +250,15 @@ def _score_long_short(ratio: float) -> float:
     return round(min(14, max(0, score)), 2)
 
 
-def _score_open_interest(price_change: float, oi_change: float) -> float:
-    """OI + 가격 (0~8) - v3.0 배점 조정"""
+def _score_open_interest(price_change: float, oi_change: Optional[float]) -> float:
+    """OI + 가격 (0~8) - v3.0 배점 조정
+
+    price_change: BTC 30일 가격 변화율(%), oi_change: OI 30일 변화율(%).
+    v3.1: 이전에는 price_change 자리에도 OI 변화율이 들어가 가격 방향이 반영되지 않던 버그가 있었다.
+    oi_change가 None(유효한 OI 없음)이면 중립 4.0점.
+    """
+    if oi_change is None:
+        return 4.0
     if price_change < 0 and oi_change < 0:
         base = 6.4  # 건강한 정리
     elif price_change > 0 and oi_change < 0:
@@ -360,8 +367,15 @@ def _score_unemployment(unemp_current: float, unemp_30d_ago: float) -> float:
     return round(min(3, max(0, score)), 2)
 
 
-def _score_mvrv(mvrv_current: float, mvrv_avg30d: float) -> float:
-    """MVRV - Market Value to Realized Value (0~4) - v3.0 배점 조정"""
+def _score_mvrv(mvrv_current: Optional[float], mvrv_avg30d: Optional[float]) -> float:
+    """MVRV - Market Value to Realized Value (0~4) - v3.0 배점 조정
+
+    v3.1: 결측이면 중립 2.0점 (이전 기본값 1.0은 '저평가'로 읽혀 거의 만점이 나왔음).
+    """
+    if mvrv_current is None:
+        return 2.0
+    if mvrv_avg30d is None:
+        mvrv_avg30d = mvrv_current
     weighted = mvrv_current * 0.6 + mvrv_avg30d * 0.4
 
     if weighted <= 1.0:
@@ -395,12 +409,15 @@ def _score_cpi(cpi_value: Optional[float]) -> float:
     return round(min(2, max(0, score)), 2)
 
 
-def _score_funding_rate(funding_rate: float) -> float:
+def _score_funding_rate(funding_rate: Optional[float]) -> float:
     """펀딩비 역발상 점수 (0~4)
 
     funding_rate: decimal (예: -0.000008 = -0.0008%)
     음수(숏이 롱에게 지불) = 역발상 매수 신호 = 높은 점수
+    결측(None)이면 중립 2.0점
     """
+    if funding_rate is None:
+        return 2.0
     rate_pct = funding_rate * 100
 
     if rate_pct <= -0.05:
@@ -421,13 +438,14 @@ def _score_funding_rate(funding_rate: float) -> float:
     return round(min(4, max(0, score)), 2)
 
 
-def _score_active_addresses(current: int, avg30d: float) -> float:
+def _score_active_addresses(current: Optional[int], avg30d: Optional[float]) -> float:
     """활성 주소 수 점수 (0~2)
 
     30일 평균 대비 변화율로 평가
     증가 = 네트워크 활성도 상승 = 긍정적
+    결측(None)이면 중립 1.0점
     """
-    if avg30d <= 0:
+    if current is None or avg30d is None or avg30d <= 0:
         return 1.0
 
     change_pct = (current - avg30d) / avg30d * 100
@@ -550,7 +568,7 @@ def detect_regime(crypto_values: Dict, macro_values: Dict) -> Dict:
     """
     btc_change30d = crypto_values.get("btc_change30d", 0)
     fear_greed = crypto_values.get("fear_greed_current", 50)
-    oi_change30d = crypto_values.get("oi_change30d", 0)
+    oi_change30d = crypto_values.get("oi_change30d")  # None = 유효한 OI 없음 → OI 조건은 건너뜀
     interest_rate = macro_values.get("interest_rate_current", 3.0)
     dxy_current = macro_values.get("dxy_current", 120)
     dxy_30d_ago = macro_values.get("dxy_30d_ago", 120)
@@ -563,7 +581,7 @@ def detect_regime(crypto_values: Dict, macro_values: Dict) -> Dict:
         dip_buy_score += 0.3
     if fear_greed < 30:
         dip_buy_score += 0.3
-    if oi_change30d < 0:
+    if oi_change30d is not None and oi_change30d < 0:
         dip_buy_score += 0.2
     if dxy_trend <= DOLLAR_BROAD_TREND_STEP:
         dip_buy_score += 0.2
@@ -575,7 +593,7 @@ def detect_regime(crypto_values: Dict, macro_values: Dict) -> Dict:
         euphoria_score += 0.35
     if fear_greed > 75:
         euphoria_score += 0.35
-    if oi_change30d > 15:
+    if oi_change30d is not None and oi_change30d > 15:
         euphoria_score += 0.3
     euphoria_strength = min(1.0, euphoria_score)
 
@@ -595,7 +613,7 @@ def detect_regime(crypto_values: Dict, macro_values: Dict) -> Dict:
         trend_follow_score += 0.3
     if 50 <= fear_greed <= 75:
         trend_follow_score += 0.3
-    if 0 <= oi_change30d <= 20:
+    if oi_change30d is not None and 0 <= oi_change30d <= 20:
         trend_follow_score += 0.4
     trend_follow_strength = min(1.0, trend_follow_score)
 
@@ -944,7 +962,11 @@ class ScoreAnalyzer:
 
         btc_change30d = g(crypto_current, "btc_change30d", 0)
         btc_change7d = g(crypto_current, "btc_change7d", 0)
-        oi_change30d = g(crypto_current, "oi_change30d", 0)
+        oi_change30d = crypto_current.get("oi_change30d")
+        mvrv_cur, mvrv_avg = crypto_current.get("mvrv_current"), crypto_current.get("mvrv_avg30d")
+        funding = crypto_current.get("funding_rate")
+        aa_cur, aa_avg = crypto_current.get("active_addresses_current"), crypto_current.get("active_addresses_avg30d")
+        missing = "데이터 없음 (이 지표는 언급하지 마세요)"
         yield_spread = g(macro_current, "yield_spread", 0.5)
 
         lines = [
@@ -953,10 +975,12 @@ class ScoreAnalyzer:
             f"BTC 7일 변화율: {btc_change7d:+.2f}%  ← 부호로 상승(+)/하락(-) 판단",
             f"공포탐욕지수: {g(crypto_current, 'fear_greed_current', 50):.0f} (30일 평균 {g(crypto_current, 'fear_greed_avg30d', 50):.0f})",
             f"롱숏비율: {g(crypto_current, 'long_short_ratio', 1.0):.2f}",
-            f"미결제약정(OI) 30일 변화율: {oi_change30d:+.2f}%",
-            f"MVRV: {g(crypto_current, 'mvrv_current', 1.0):.2f} (30일 평균 {g(crypto_current, 'mvrv_avg30d', 1.0):.2f})",
-            f"펀딩비: {g(crypto_current, 'funding_rate', 0.0) * 100:+.4f}% (음수=숏 우위=역발상 매수)",
-            f"활성주소: {int(g(crypto_current, 'active_addresses_current', 0)):,} (30일 평균 {int(g(crypto_current, 'active_addresses_avg30d', 0)):,})",
+            f"미결제약정(OI) 30일 변화율: {oi_change30d:+.2f}%" if oi_change30d is not None else f"미결제약정(OI) 30일 변화율: {missing}",
+            (f"MVRV: {mvrv_cur:.2f} (30일 평균 {(mvrv_avg if mvrv_avg is not None else mvrv_cur):.2f})"
+             if mvrv_cur is not None else f"MVRV: {missing}"),
+            (f"펀딩비: {funding * 100:+.4f}% (음수=숏 우위=역발상 매수)" if funding is not None else f"펀딩비: {missing}"),
+            (f"활성주소: {int(aa_cur):,} (30일 평균 {int(aa_avg):,})"
+             if aa_cur is not None and aa_avg is not None else f"활성주소: {missing}"),
             f"기준금리: {g(macro_current, 'interest_rate_current', 3.0):.2f}%",
             f"10년물금리: {g(macro_current, 'treasury10y', 4.0):.2f}%",
             f"달러인덱스(연준 광의 지수, DXY 아님·약 120이 보통 수준): {g(macro_current, 'dxy_current', 120):.2f} (30일 전 {g(macro_current, 'dxy_30d_ago', 120):.2f})",
@@ -992,8 +1016,8 @@ class ScoreAnalyzer:
                 crypto_current.get("long_short_ratio", 1.0)
             ),
             "open_interest_score": _score_open_interest(
-                crypto_current.get("open_interest_change", 0),
-                crypto_current.get("open_interest_change30d", 0)
+                btc_change30d,                               # 가격 변화 (v3.1 버그 수정: 이전엔 OI 변화율이 들어감)
+                crypto_current.get("oi_change30d")           # OI 변화, None이면 중립
             ),
             "interest_rate_score": _score_interest_rate(
                 macro_current.get("interest_rate_current", 3.0),
@@ -1018,16 +1042,16 @@ class ScoreAnalyzer:
                 macro_current.get("cpi_yoy")
             ),
             "mvrv_score": _score_mvrv(
-                crypto_current.get("mvrv_current", 1.0),
-                crypto_current.get("mvrv_avg30d", 1.0)
+                crypto_current.get("mvrv_current"),          # None이면 중립
+                crypto_current.get("mvrv_avg30d")
             ),
             # v3.0 신규 지표 6개
             "funding_rate_score": _score_funding_rate(
-                float(crypto_current.get("funding_rate", 0.0) or 0.0)
+                crypto_current.get("funding_rate")           # None이면 중립
             ),
             "active_addresses_score": _score_active_addresses(
-                int(float(crypto_current.get("active_addresses_current", 750000) or 750000)),
-                float(crypto_current.get("active_addresses_avg30d", 750000) or 750000)
+                crypto_current.get("active_addresses_current"),   # None이면 중립
+                crypto_current.get("active_addresses_avg30d")
             ),
             "vix_score": _score_vix(
                 float(macro_current.get("vix", 20.0) or 20.0)
