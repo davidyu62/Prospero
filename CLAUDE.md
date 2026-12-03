@@ -32,8 +32,18 @@ mvn clean package # 빌드
 
 ```bash
 cd prospero_collector
-python run_local.py 20250114  # 로컬 테스트 (AWS 자격증명 필요)
+python run_local.py 20250114            # 로컬 테스트 → 개발 테이블(_DEV) 저장 (AWS 자격증명 필요)
+python run_local.py 20250114 --dry-run  # 저장 안 함 / 운영 저장은 --target prod
 ```
+
+### 개발 환경 (운영 DB 유지)
+
+```bash
+python dev_env/clone_prod_to_dev.py --apply   # 운영 → 개발 DB 복사
+cd prospero_backend && python dev_server.py   # 개발 backend (127.0.0.1:8080), 앱 Debug 빌드가 호출
+```
+
+상세: [docs/dev-environment.md](docs/dev-environment.md)
 
 ### prospero_backend (Python Lambda)
 

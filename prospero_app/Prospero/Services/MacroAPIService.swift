@@ -10,7 +10,7 @@ import Foundation
 class MacroAPIService {
     static let shared = MacroAPIService()
     
-    private let baseURL = "https://n84fir7sq6.execute-api.ap-northeast-2.amazonaws.com/prod"
+    private var baseURL: String { APIConfig.baseURL }
     
     private init() {}
     

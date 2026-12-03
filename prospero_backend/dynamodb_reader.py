@@ -16,6 +16,11 @@ def get_table_names() -> tuple[str, str]:
     return crypto, macro
 
 
+def get_ai_table_name() -> str:
+    """환경변수에서 AI 분석 테이블 이름 조회 (운영 Lambda는 미설정 → 운영 테이블)"""
+    return os.environ.get("DYNAMODB_AI_TABLE", "TB_AI_INSIGHT")
+
+
 def get_crypto_data_by_date(date: str) -> Optional[dict]:
     """
     TB_CRYPTO_DATA에서 특정 날짜 데이터 조회
@@ -145,7 +150,7 @@ def get_ai_analysis_by_date(date: str) -> Optional[dict]:
     try:
         client = boto3.client("dynamodb")
         resp = client.get_item(
-            TableName="TB_AI_INSIGHT",
+            TableName=get_ai_table_name(),
             Key={"date": {"S": date}}
         )
         item = resp.get("Item")
