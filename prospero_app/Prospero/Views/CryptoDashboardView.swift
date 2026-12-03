@@ -165,15 +165,8 @@ struct CryptoDashboardView: View {
             BottomTabBar(selectedTab: $selectedTab, theme: theme, onAITap: {
                 // 광고 노출/전환 시간 동안 AI 데이터를 미리 로드해 진입 시 즉시 표시
                 AIView.prefetchIntoCache()
-                // 마지막 광고 노출 후 2시간이 지났으면 리워드 광고 표시, 아니면 바로 진입
-                if RewardedAdManager.shared.shouldShowAd() {
-                    RewardedAdManager.shared.showAd(
-                        onFinish: { selectedTab = .ai },
-                        onAdNotReady: { selectedTab = .ai }
-                    )
-                } else {
-                    selectedTab = .ai
-                }
+                // AI 탭 진입 시마다 전면 광고 표시(미로드 시 즉시 진입), 광고가 닫히면 AI 탭으로 전환
+                InterstitialAdManager.shared.showAd { selectedTab = .ai }
             })
         }
         .background(theme.appBackground.ignoresSafeArea())
