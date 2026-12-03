@@ -148,6 +148,22 @@ struct AIAnalysisResponse: Codable {
     let indicatorExplanations: IndicatorExplanations
     let indicatorExplanationsEn: IndicatorExplanationsEn
 
+    // v6 점수 공식 (사이클 위치 중심). 구 데이터·구 백엔드는 없음 → 옵셔널
+    let formulaVersion: String?
+    let legacyTotalScore: Double?
+    let cycleScore: Double?
+    let mvrvPositionScore: Double?
+    let sentimentScore: Double?
+    let pricePositionScore: Double?
+    let macroDirectionScore: Double?
+    let cycleMetrics: CycleMetrics?
+
+    /// v6 점수 구성을 보여줄 수 있는지 (구성 요소가 모두 있을 때만)
+    var hasCycleBreakdown: Bool {
+        formulaVersion == "v6" && cycleScore != nil && mvrvPositionScore != nil
+            && sentimentScore != nil && pricePositionScore != nil
+    }
+
     enum CodingKeys: String, CodingKey {
         case date
         case totalScore = "total_score"
@@ -196,5 +212,38 @@ struct AIAnalysisResponse: Codable {
 
         case indicatorExplanations = "indicator_explanations"
         case indicatorExplanationsEn = "indicator_explanations_en"
+
+        // v6
+        case formulaVersion = "formula_version"
+        case legacyTotalScore = "legacy_total_score"
+        case cycleScore = "cycle_score"
+        case mvrvPositionScore = "mvrv_position_score"
+        case sentimentScore = "sentiment_score"
+        case pricePositionScore = "price_position_score"
+        case macroDirectionScore = "macro_direction_score"
+        case cycleMetrics = "cycle_metrics"
+    }
+}
+
+// MARK: - v6 점수 구성의 원본 지표값 (모두 옵셔널: 일부만 있어도 디코딩 실패하지 않게)
+struct CycleMetrics: Codable {
+    let mvrv: Double?
+    let mvrvPercentile: Double?
+    let mayerMultiple: Double?
+    let mayerPercentile: Double?
+    let fearGreed90d: Double?
+    let rateChange6m: Double?
+    let m2Growth6m: Double?
+    let dollarChange3m: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case mvrv
+        case mvrvPercentile = "mvrv_percentile"
+        case mayerMultiple = "mayer_multiple"
+        case mayerPercentile = "mayer_percentile"
+        case fearGreed90d = "fear_greed_90d"
+        case rateChange6m = "rate_change_6m"
+        case m2Growth6m = "m2_growth_6m"
+        case dollarChange3m = "dollar_change_3m"
     }
 }

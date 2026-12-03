@@ -170,17 +170,7 @@ SYSTEM_PROMPT = """당신은 기관투자자 산하 암호화폐 분석 애널�
   나머지 지표(10년물금리, VIX, 유가 등)는 현재 수준이 높다/낮다로만 말하세요. 방향을 지어내지 마세요.
 """
 
-HUMAN_TEMPLATE = """[투자 점수 및 국면]
-총점: {total_score}/100 ({signal_type})
-기본점수: {base_score:.1f}
-시장국면: {regime} (강도: {regime_strength:.2f})
-
-[조정값]
-국면조정: {regime_adjustment:+.1f}점
-상호작용: {interaction_score:+.1f}점
-
-[지표 점수 (17개)]
-{indicator_scores_json}
+HUMAN_TEMPLATE = """{score_header}
 
 [핵심 지표 계산값 - 모든 추세·방향 서술의 1차 근거로 사용하세요]
 {key_metrics_block}
@@ -217,6 +207,75 @@ HUMAN_TEMPLATE = """[투자 점수 및 국면]
 - 빈말 피하기 (예: "변동성이 높다" → "상승 베팅이 몰려 있어요 (롱숏비율 3.1)")
 - 각 필드는 정확히 JSON 형식으로 반환
 - 빠진 필드 없이 모두 작성"""
+
+
+# v5 점수 머리말 (기존 공식)
+SCORE_HEADER_V5 = """[투자 점수 및 국면]
+총점: {total_score}/100 ({signal_type})
+기본점수: {base_score:.1f}
+시장국면: {regime} (강도: {regime_strength:.2f})
+
+[조정값]
+국면조정: {regime_adjustment:+.1f}점
+상호작용: {interaction_score:+.1f}점
+
+[지표 점수 (17개)]
+{indicator_scores_json}"""
+
+# v6 점수 머리말 (사이클 위치 중심, docs/score-v6-design.md)
+SCORE_HEADER_V6 = """[투자 점수 - 중장기 사이클 위치 기준]
+총점: {total_score}/100 ({signal_type})
+점수 뜻: 높을수록 중장기로 '싸고 공포가 큰 구간'(분할 매수 유리), 낮을수록 '비싸고 환희가 큰 구간'(비중 축소 고려)
+
+[점수 구성]
+핵심(사이클 위치) {cycle_score:.1f}점 = MVRV 위치 {mvrv_position_score:.0f} × 60% + 심리 {sentiment_score:.0f} × 25% + 가격 위치 {price_position_score:.0f} × 15%
+(각 요소 0~100: 60 이상 = 매수 쪽, 40 이하 = 매도 쪽, 그 사이 = 중립)
+- MVRV 위치 {mvrv_position_score:.0f}점 [{mvrv_side}]: MVRV {mvrv:.2f}, 최근 4년 중 {mvrv_percentile:.0f}% 지점 (낮을수록 저평가)
+- 심리 {sentiment_score:.0f}점 [{sentiment_side}]: 공포탐욕 **90일 평균** {fear_greed_90d:.0f} (낮을수록 공포). 오늘 하루 값이 아니라 90일 평균입니다
+- 가격 위치 {price_position_score:.0f}점 [{price_side}]: 200일 이동평균 대비 {mayer_multiple:.2f}배, 최근 4년 중 {mayer_percentile:.0f}% 지점
+- 신호({signal_type})와 같은 방향인 핵심 요소: {aligned_count}/3 → 신뢰도 {confidence_label}
+매크로 방향 보정: {macro_direction_score:+.1f}점 ({macro_detail}){gate_note}
+
+[작성 규칙 - v6]
+- signal_rationale은 위 점수 구성(MVRV 위치·심리·가격 위치·매크로 방향)으로 설명하세요.
+- 롱숏비율·펀딩비·OI·BTC 30일 추세·매크로 지표 수준은 총점에 들어가지 않습니다. '단기 타이밍 참고'로만 설명하세요.
+- 각 요소의 방향은 위 [대괄호] 표시를 그대로 따르세요. 공포탐욕 '오늘 값'으로 심리 요소의 방향을 판단하지 마세요.
+- confidence_reason은 "핵심 3요소 중 {aligned_count}개가 신호와 같은 방향" 이라는 숫자를 그대로 쓰고, 나머지 요소가 왜 다른지 설명하세요.
+
+[참고 지표 점수 (17개, 총점에 직접 반영되지 않음)]
+{indicator_scores_json}"""
+
+
+def _side_label(score: float) -> str:
+    """v6 요소 점수(0~100) → 방향 표시"""
+    return "매수 쪽" if score >= 60 else "매도 쪽" if score <= 40 else "중립"
+
+
+def _format_score_header_v6(cycle: Dict, signal_type: str, aligned_count: int, confidence_label: str,
+                            indicator_scores_json: str) -> str:
+    """v6 프롬프트 머리말 구성"""
+    m = cycle.get("metrics", {})
+    parts = []
+    if m.get("rate_change_6m") is not None:
+        parts.append(f"기준금리 6개월 변화 {m['rate_change_6m']:+.2f}%p")
+    if m.get("m2_growth_6m") is not None:
+        parts.append(f"M2 6개월 증가율 {m['m2_growth_6m']:+.2f}%")
+    if m.get("dollar_change_3m") is not None:
+        parts.append(f"달러지수 3개월 변화 {m['dollar_change_3m']:+.2f}%")
+    return SCORE_HEADER_V6.format(
+        total_score=cycle["total_score"], signal_type=signal_type,
+        cycle_score=cycle["cycle_score"], mvrv_position_score=cycle["mvrv_position_score"],
+        sentiment_score=cycle["sentiment_score"], price_position_score=cycle["price_position_score"],
+        mvrv=m.get("mvrv", 0), mvrv_percentile=m.get("mvrv_percentile", 0),
+        fear_greed_90d=m.get("fear_greed_90d", 0), mayer_multiple=m.get("mayer_multiple", 0),
+        mayer_percentile=m.get("mayer_percentile", 0),
+        macro_direction_score=cycle["macro_direction_score"],
+        macro_detail=", ".join(parts) if parts else "매크로 데이터 부족 → 0점",
+        gate_note=" — 고평가 구간이라 매크로 호재는 점수에 더하지 않음" if cycle.get("overheat_gate_applied") else "",
+        mvrv_side=_side_label(cycle["mvrv_position_score"]), sentiment_side=_side_label(cycle["sentiment_score"]),
+        price_side=_side_label(cycle["price_position_score"]),
+        aligned_count=aligned_count, confidence_label=confidence_label, indicator_scores_json=indicator_scores_json,
+    )
 
 
 # ============================================================================
@@ -778,12 +837,16 @@ class ScoreAnalyzer:
         self.llm = ChatOpenAI(**llm_kwargs)
         print(f"🤖 LLM 모델: {model} (reasoning_effort={reasoning_effort or '미전송'})")
 
-    def analyze(self, date: str, crypto_data_json: str, macro_data_json: str, score_data: Dict = None) -> Dict:
+    def analyze(self, date: str, crypto_data_json: str, macro_data_json: str, score_data: Dict = None,
+                cycle_data: Optional[Dict] = None, formula_version: str = "v5") -> Dict:
         """종합 분석
 
         Args:
             score_data: format_for_analyzer()가 반환한 current/30d_ago 형식 데이터.
                         없으면 crypto_data_json을 날짜별 형식으로 직접 파싱 시도.
+            cycle_data: cycle_score.build_cycle_score() 결과. 있으면 총점·신호·신뢰도를 v6로 계산
+                        (기존 v5 점수는 legacy_total_score와 지표별 점수로 계속 저장 → 1.1 앱 호환)
+            formula_version: 저장할 공식 버전 표시 (v5 / v6 / v5-fallback)
         """
 
         # 1. 점수 계산용 데이터 결정
@@ -856,22 +919,35 @@ class ScoreAnalyzer:
         confidence_result = compute_confidence_label(indicator_scores, final_score, regime_strength)
         confidence_label = confidence_result["label"]
 
+        # 9-1. v6: 총점·신호·신뢰도를 사이클 위치 점수로 교체 (v5 총점은 참고용으로 보관)
+        legacy_total_score = final_score
+        if cycle_data:
+            from cycle_score import confidence_v6
+            final_score = cycle_data["total_score"]
+            signal_type, signal_color = self._determine_signal(final_score)
+            confidence_result = confidence_v6(cycle_data, final_score)
+            confidence_label = confidence_result["label"]
+            formula_version = "v6"
+
         # 10. LLM 설명 생성 (연결 해석 중심)
         indicator_scores_json = json.dumps(indicator_scores, indent=2, ensure_ascii=False)
+        if cycle_data:
+            score_header = _format_score_header_v6(cycle_data, signal_type, confidence_result["aligned_count"],
+                                                   confidence_label, indicator_scores_json)
+        else:
+            score_header = SCORE_HEADER_V5.format(
+                total_score=final_score, signal_type=signal_type, base_score=base_score_raw, regime=regime,
+                regime_strength=regime_strength, regime_adjustment=regime_adjustment,
+                interaction_score=interaction_score, indicator_scores_json=indicator_scores_json)
 
         # 계산된 핵심 지표값을 LLM에 명시적으로 전달 (점수만으로 방향을 오판하지 않도록)
         key_metrics_block = self._build_key_metrics_block(crypto_current, macro_current)
 
         human_msg = HUMAN_TEMPLATE.format(
+            score_header=score_header,
             total_score=final_score,
             signal_type=signal_type,
-            base_score=base_score_raw,
-            regime=regime,
-            regime_strength=regime_strength,
-            regime_adjustment=regime_adjustment,
-            interaction_score=interaction_score,
             confidence_label=confidence_label,
-            indicator_scores_json=indicator_scores_json,
             key_metrics_block=key_metrics_block,
             crypto_data_json=crypto_data_json,
             macro_data_json=macro_data_json
@@ -940,6 +1016,13 @@ class ScoreAnalyzer:
             "confidence_reason_en": llm_response.get("confidence_reason_en", ""),
             "indicator_explanations": llm_response.get("indicator_explanations", {}),
             "indicator_explanations_en": llm_response.get("indicator_explanations_en", {}),
+
+            # 공식 버전 (v5 / v6 / v5-fallback). v6이면 total_score는 사이클 위치 점수, legacy_total_score는 기존 공식
+            "formula_version": formula_version,
+            "legacy_total_score": legacy_total_score,
+            **({k: cycle_data[k] for k in ("cycle_score", "mvrv_position_score", "sentiment_score",
+                                            "price_position_score", "macro_direction_score")} if cycle_data else {}),
+            **({"cycle_metrics": cycle_data.get("metrics", {})} if cycle_data else {}),
 
             # 메타데이터
             "date": date

@@ -2,3 +2,4 @@
 # - boto3는 Lambda Python 런타임에 내장되어 있으므로 제외 (zip 용량 절감)
 # - 로컬 실행용 의존성은 requirements.txt 참고
 langchain-openai>=0.3.29,<0.4
+requests>=2.31.0  # cycle_score.py (CoinMetrics·공포탐욕 조회)

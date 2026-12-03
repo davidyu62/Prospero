@@ -17,6 +17,7 @@ load_dotenv()
 from data_fetcher import DataFetcher
 from score_analyzer import ScoreAnalyzer
 from result_writer import ResultWriter
+from cycle_score import resolve_cycle_data
 
 
 def main():
@@ -53,7 +54,7 @@ def main():
             first_date = list(raw_data["macro"].keys())[0]
             print(f"✅ 매크로 데이터 샘플 ({first_date}):")
             print(f"   기준금리: {raw_data['macro'][first_date].get('interestRate', 'N/A')}%")
-            print(f"   CPI: {raw_data['macro'][first_date].get('cpi', 'N/A')}%")
+            print(f"   CPI 전년비: {raw_data['macro'][first_date].get('cpiYoY', 'N/A')}%")
             print(f"   달러인덱스: {raw_data['macro'][first_date].get('dollarIndex', 'N/A')}")
 
         # 2. 포맷팅
@@ -77,36 +78,47 @@ def main():
             print("   export OPENAI_API_KEY=sk-... 로 설정하세요.")
             sys.exit(1)
 
+        # 점수 공식 선택 (SCORE_FORMULA=v6 이면 사이클 위치 점수)
+        cycle_data, formula_version = resolve_cycle_data(fetcher, test_date)
+
         analyzer = ScoreAnalyzer()
         analysis_result = analyzer.analyze(
             date=test_date,
             crypto_data_json=formatted_data["crypto_data_json"],
             macro_data_json=formatted_data["macro_data_json"],
-            score_data=score_data
+            score_data=score_data,
+            cycle_data=cycle_data,
+            formula_version=formula_version,
         )
 
         # 4. 결과 출력
         print("\n📊 Step 4: 분석 결과")
         print("-" * 60)
+        print(f"✅ 점수 공식: {analysis_result.get('formula_version', 'v5')}")
         print(f"✅ 총점: {analysis_result['total_score']:.1f}/100")
+        if analysis_result.get("formula_version") == "v6":
+            m = analysis_result.get("cycle_metrics", {})
+            print(f"   핵심(사이클 위치) {analysis_result['cycle_score']:.1f} = MVRV 위치 {analysis_result['mvrv_position_score']:.0f}×60% + 심리 {analysis_result['sentiment_score']:.0f}×25% + 가격 위치 {analysis_result['price_position_score']:.0f}×15%")
+            print(f"   매크로 방향 {analysis_result['macro_direction_score']:+.2f}점 | MVRV {m.get('mvrv')} (4년 {m.get('mvrv_percentile')}%) · 공포탐욕 90일 {m.get('fear_greed_90d')} · 메이어 {m.get('mayer_multiple')} (4년 {m.get('mayer_percentile')}%)")
+            print(f"   (참고) 기존 공식 총점: {analysis_result['legacy_total_score']:.1f}")
         print(f"✅ 신호: {analysis_result['signal_type']} ({analysis_result['signal_color']})")
         print(f"✅ 기본점수: {analysis_result['base_score']:.1f}/100")
         print(f"✅ 시장국면(Regime): {analysis_result['regime']}")
         print(f"✅ 국면 조정: {analysis_result['regime_adjustment']:+.1f}점")
         print(f"✅ 상호작용 점수: {analysis_result['interaction_score']:+.1f}점")
-        print(f"\n지표별 점수 (12개):")
+        print(f"\n지표별 점수 (기존 공식, 실제 배점 기준):")
         print(f"  - BTC 추세: {analysis_result['btc_trend_score']:.2f}/10")
-        print(f"  - 공포탐욕지수: {analysis_result['fear_greed_score']:.2f}/20")
-        print(f"  - 롱숏비율: {analysis_result['long_short_score']:.2f}/15")
-        print(f"  - OI+가격: {analysis_result['open_interest_score']:.2f}/10")
-        print(f"  - MVRV: {analysis_result['mvrv_score']:.2f}/5")
-        print(f"  - 기준금리: {analysis_result['interest_rate_score']:.2f}/10")
-        print(f"  - 10년물금리: {analysis_result['treasury10y_score']:.2f}/8")
-        print(f"  - M2: {analysis_result['m2_score']:.2f}/8")
-        print(f"  - 달러인덱스: {analysis_result['dollar_index_score']:.2f}/7")
-        print(f"  - 실업률: {analysis_result['unemployment_score']:.2f}/4")
-        print(f"  - CPI: {analysis_result['cpi_score']:.2f}/3")
-        print(f"  - 상호작용: {analysis_result['interaction_score']:.2f}/5")
+        print(f"  - 공포탐욕지수: {analysis_result['fear_greed_score']:.2f}/18")
+        print(f"  - 롱숏비율: {analysis_result['long_short_score']:.2f}/14")
+        print(f"  - OI+가격: {analysis_result['open_interest_score']:.2f}/8")
+        print(f"  - MVRV: {analysis_result['mvrv_score']:.2f}/4")
+        print(f"  - 기준금리: {analysis_result['interest_rate_score']:.2f}/8")
+        print(f"  - 10년물금리: {analysis_result['treasury10y_score']:.2f}/5")
+        print(f"  - M2: {analysis_result['m2_score']:.2f}/6")
+        print(f"  - 달러인덱스: {analysis_result['dollar_index_score']:.2f}/5")
+        print(f"  - 실업률: {analysis_result['unemployment_score']:.2f}/3")
+        print(f"  - CPI: {analysis_result['cpi_score']:.2f}/2")
+        print(f"  - 상호작용: {analysis_result['interaction_score']:+.2f} (±3)")
 
         # 5. 분석 설명 출력
         print("\n📝 Step 5: 분석 설명")

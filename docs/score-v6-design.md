@@ -1,6 +1,6 @@
 # 투자 점수 v6 설계안 (사이클 위치 중심)
 
-- 작성: 2026-12-03 / 상태: **설계안 — 확정 전, 운영 코드 미반영**
+- 작성: 2026-12-03 / 상태: **확정·구현 완료 (기본값 v5 유지, 3월 릴리즈에 v6 전환)** — 6장 결정: 모두 추천안
 - 재현: [prospero_ai/backtest/README.md](../prospero_ai/backtest/README.md)
 
 ## 1. 목표
@@ -157,3 +157,36 @@ v5 값은 장기 백테스트 재계산(롱숏·OI 고정)이라 운영 기록�
 3. **신호 기준**: 현재 75/58/38/22 유지(추천, 앱 변경 불필요) / 80/60/40/20 (앱 색 구간 변경 필요)
 4. **운영 전환 시점**: 3월 릴리즈와 함께(추천) / 서버만 먼저 (1.1 앱 호환은 됨, 점수가 크게 바뀜: 오늘 51.6 Hold → 83 Strong Buy)
 5. **최근 30일 점수 재계산** 여부
+
+## 7. 구현 (2026-12-03)
+
+| 위치 | 내용 |
+|---|---|
+| `prospero_ai/cycle_score.py` | v6 계산. CoinMetrics 가격·MVRV 4년+200일, alternative.me 공포탐욕 90일, DB 매크로(현재·3개월·6개월 전) |
+| `prospero_ai/score_analyzer.py` | `cycle_data`가 있으면 총점·신호·신뢰도를 v6로, v5 총점은 `legacy_total_score`로 보관. v6 전용 프롬프트 머리말 |
+| `prospero_ai/result_writer.py` | `formula_version`, `legacy_total_score`, `cycle_score`, 요소 점수 4개, `cycle_metrics`(JSON) 저장 |
+| `prospero_ai/lambda_function.py`, `run_local.py` | `SCORE_FORMULA` 환경변수로 공식 선택 (기본 v5). v6 외부 조회 실패 시 v5로 계산하고 `v5-fallback` 표시 |
+| `prospero_ai/recompute_recent.py` | 최근 N일 v6 재계산 (점수 + LLM 리포트). 기본 개발 테이블, 운영은 `--target prod` |
+| `prospero_backend/dynamodb_reader.py` | AI 응답에 v6 필드 추가 (옵셔널) |
+| 앱 `AIView.swift` `AIScoreBreakdownCard` | v6 데이터일 때만 '점수 구성' 카드 (가치·심리·가격 위치 + 매크로 보정) |
+
+- 기본값 v5에서는 LLM 프롬프트·점수·신호가 기존과 같다 (저장 필드 `formula_version`="v5", `legacy_total_score`만 추가).
+- 1.1 앱: 새 필드는 무시되고 기존 필수 필드는 그대로 → 호환.
+- v6 모듈과 백테스트 값 일치 확인: 20261202·20261101·20260928 핵심 점수 소수점까지 동일, 매크로 보정은 출처 차이(FRED vs DB)로 ±0.3점.
+
+### 7.1 개발 환경에서 v6 보기
+
+```bash
+cd prospero_ai
+SCORE_FORMULA=v6 DYNAMODB_CRYPTO_TABLE=TB_CRYPTO_DATA_DEV DYNAMODB_MACRO_TABLE=TB_MACRO_DATA_DEV \
+DYNAMODB_AI_TABLE=TB_AI_INSIGHT_DEV python run_local.py 20261203      # 마지막 질문에 y
+python recompute_recent.py --days 30 --apply                         # 개발 테이블 최근 30일 재계산
+```
+
+### 7.2 3월 릴리즈 전환 절차 (운영)
+
+1. 백엔드 Lambda 배포 (v6 필드 전달)
+2. AI Lambda 배포 후 환경변수 `SCORE_FORMULA=v6` 설정 (또는 `cycle_score.DEFAULT_FORMULA`를 "v6"로 바꿔 배포)
+3. 다음 날 실행 결과가 `formula_version`=v6인지 확인 (`v5-fallback`이면 CoinMetrics·alternative.me 접근 확인)
+4. `python recompute_recent.py --days 30 --apply --target prod` (LLM 30회 호출)
+5. 앱 3월 릴리즈 (점수 구성 카드)

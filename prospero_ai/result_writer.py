@@ -104,6 +104,16 @@ class ResultWriter:
             "created_at": {"S": datetime.utcnow().isoformat() + "Z"}
         }
 
+        # v6 점수 공식 (docs/score-v6-design.md). 값이 있을 때만 저장 → v5 저장 형식은 그대로
+        if analysis_result.get("formula_version"):
+            item["formula_version"] = {"S": analysis_result["formula_version"]}
+        for key in ("legacy_total_score", "cycle_score", "mvrv_position_score", "sentiment_score",
+                    "price_position_score", "macro_direction_score"):
+            if analysis_result.get(key) is not None:
+                item[key] = {"N": str(analysis_result[key])}
+        if analysis_result.get("cycle_metrics"):
+            item["cycle_metrics"] = {"S": json.dumps(analysis_result["cycle_metrics"], ensure_ascii=False)}
+
         return item
 
     def read_analysis(self, date: str) -> Optional[Dict]:

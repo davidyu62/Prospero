@@ -269,7 +269,28 @@ def _item_to_ai_analysis(item: dict) -> dict:
         # 기존 필드
         "indicator_explanations": explanations,
         "indicator_explanations_en": explanations_en,
+        # v6 점수 공식 (docs/score-v6-design.md). 구 데이터는 없음 → None, 앱은 옵셔널로 디코딩
+        "formula_version": _s_to_str(item.get("formula_version")) or "v5",
+        "legacy_total_score": _n_to_float(item.get("legacy_total_score")),
+        "cycle_score": _n_to_float(item.get("cycle_score")),
+        "mvrv_position_score": _n_to_float(item.get("mvrv_position_score")),
+        "sentiment_score": _n_to_float(item.get("sentiment_score")),
+        "price_position_score": _n_to_float(item.get("price_position_score")),
+        "macro_direction_score": _n_to_float(item.get("macro_direction_score")),
+        "cycle_metrics": _parse_json_obj(_s_to_str(item.get("cycle_metrics"))),
     }
+
+
+def _parse_json_obj(s: Optional[str]) -> Optional[dict]:
+    """JSON 문자열 → dict, 없거나 깨졌으면 None"""
+    if not s:
+        return None
+    import json
+    try:
+        v = json.loads(s)
+        return v if isinstance(v, dict) else None
+    except (ValueError, TypeError):
+        return None
 
 
 def get_crypto_data_range(date: str, days: int = 30) -> dict:

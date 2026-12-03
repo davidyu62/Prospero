@@ -30,6 +30,7 @@ cp lambda_function.py build/
 cp score_analyzer.py build/
 cp data_fetcher.py build/
 cp result_writer.py build/
+cp cycle_score.py build/
 
 # 3. ZIP 파일 생성
 echo "🗜️  ZIP 파일 생성..."

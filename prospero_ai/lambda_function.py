@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from data_fetcher import DataFetcher
 from score_analyzer import ScoreAnalyzer
 from result_writer import ResultWriter
+from cycle_score import resolve_cycle_data
 
 
 def lambda_handler(event, context):
@@ -44,12 +45,17 @@ def lambda_handler(event, context):
 
         # 4. ChatGPT를 통한 점수 계산
         print("🤖 ChatGPT를 통한 분석 중...")
+        # 점수 공식 선택 (환경변수 SCORE_FORMULA, 기본 v5)
+        cycle_data, formula_version = resolve_cycle_data(fetcher, analysis_date)
+
         analyzer = ScoreAnalyzer()
         analysis_result = analyzer.analyze(
             date=analysis_date,
             crypto_data_json=formatted_data["crypto_data_json"],
             macro_data_json=formatted_data["macro_data_json"],
-            score_data=score_data
+            score_data=score_data,
+            cycle_data=cycle_data,
+            formula_version=formula_version,
         )
 
         # 5. 결과를 DynamoDB에 저장

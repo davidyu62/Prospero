@@ -94,6 +94,14 @@ struct AIView: View {
                     AIMainScoreCard(analysis: analysis)
                         .padding(.top, 20)
 
+                    // 점수 구성 (v6 데이터일 때만)
+                    if analysis.hasCycleBreakdown {
+                        SectionTitle(theme: theme, title: kor ? "점수 구성" : "What makes the score")
+                            .padding(.top, 36)
+                            .padding(.bottom, 10)
+                        AIScoreBreakdownCard(analysis: analysis)
+                    }
+
                     // 분석 상세
                     SectionTitle(theme: theme, title: kor ? "판단 근거" : "Why this signal")
                         .padding(.top, 36)
@@ -443,6 +451,116 @@ struct AIMainScoreCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .padding(20)
+        .surface(theme, radius: 24)
+        .padding(.horizontal, 16)
+    }
+}
+
+// MARK: - 점수 구성 카드 (v6: 사이클 위치 중심)
+struct AIScoreBreakdownCard: View {
+    @EnvironmentObject var theme: ThemeManager
+    @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
+    let analysis: AIAnalysisResponse
+
+    private var kor: Bool { selectedLanguage == "KOR" }
+
+    private struct Row: Identifiable {
+        let id: String
+        let name: String
+        let weight: String
+        let score: Double
+        let detail: String
+    }
+
+    private var rows: [Row] {
+        let m = analysis.cycleMetrics
+        var valuation = ""
+        if let v = m?.mvrv, let p = m?.mvrvPercentile {
+            valuation = kor ? String(format: "MVRV %.2f · 최근 4년 중 하위 %.0f%%", v, p)
+                            : String(format: "MVRV %.2f · bottom %.0f%% of the last 4 years", v, p)
+        }
+        var sentiment = ""
+        if let f = m?.fearGreed90d {
+            sentiment = kor ? String(format: "공포탐욕 90일 평균 %.0f", f)
+                            : String(format: "Fear & Greed 90-day average %.0f", f)
+        }
+        var price = ""
+        if let x = m?.mayerMultiple, let p = m?.mayerPercentile {
+            price = kor ? String(format: "200일선의 %.2f배 · 최근 4년 중 하위 %.0f%%", x, p)
+                        : String(format: "%.2f× the 200-day average · bottom %.0f%% of 4 years", x, p)
+        }
+        return [
+            Row(id: "mvrv", name: kor ? "가치 (MVRV)" : "Valuation (MVRV)", weight: "60%",
+                score: analysis.mvrvPositionScore ?? 0, detail: valuation),
+            Row(id: "sentiment", name: kor ? "심리" : "Sentiment", weight: "25%",
+                score: analysis.sentimentScore ?? 0, detail: sentiment),
+            Row(id: "price", name: kor ? "가격 위치" : "Price position", weight: "15%",
+                score: analysis.pricePositionScore ?? 0, detail: price),
+        ]
+    }
+
+    /// 요소 점수 색: 60 이상 매수 쪽, 40 이하 매도 쪽, 그 사이 중립
+    private func tone(_ score: Double) -> Color {
+        score >= 60 ? theme.bull : (score <= 40 ? theme.bear : theme.calm)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(rows) { row in
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(row.name)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(theme.primaryText)
+                        Text(row.weight)
+                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            .foregroundColor(theme.tertiaryText)
+                        Spacer()
+                        Text(String(format: "%.0f", row.score))
+                            .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                            .foregroundColor(tone(row.score))
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(theme.hairline)
+                            Capsule().fill(tone(row.score))
+                                .frame(width: geo.size.width * CGFloat(min(max(row.score, 0), 100) / 100))
+                        }
+                    }
+                    .frame(height: 5)
+                    if !row.detail.isEmpty {
+                        Text(row.detail)
+                            .font(.system(size: 12.5))
+                            .foregroundColor(theme.secondaryText)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+
+            Rectangle()
+                .fill(theme.hairline)
+                .frame(height: 0.5)
+
+            if let macro = analysis.macroDirectionScore {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(kor ? "매크로 흐름 보정" : "Macro trend adjustment")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(theme.primaryText)
+                    Spacer()
+                    Text(String(format: "%+.1f", macro))
+                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                        .foregroundColor(macro > 0 ? theme.bull : (macro < 0 ? theme.bear : theme.secondaryText))
+                }
+            }
+
+            Text(kor ? "점수가 높을수록 중장기로 싸고 공포가 큰 구간이에요. 롱숏비율·펀딩비 같은 단기 지표는 점수에 넣지 않고 판단 근거에서 설명해요."
+                     : "A higher score means BTC is cheap and fearful on a multi-month view. Short-term signals such as long/short ratio and funding are explained below, not scored.")
+                .font(.system(size: 12.5))
+                .foregroundColor(theme.tertiaryText)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(20)
         .surface(theme, radius: 24)
