@@ -33,7 +33,7 @@ mvn clean package # 빌드
 ```bash
 cd prospero_collector
 python run_local.py 20250114            # 로컬 테스트 → 개발 테이블(_DEV) 저장 (AWS 자격증명 필요)
-python run_local.py 20250114 --dry-run  # 저장 안 함 / 운영 저장은 --target prod
+python run_local.py 20250114 --dry-run  # 저장 안 함 (운영 저장 옵션 없음)
 ```
 
 ### 개발 환경 (운영 DB 유지)
@@ -61,6 +61,9 @@ xcodebuild -project prospero_app/Prospero.xcodeproj \
 ```
 
 ## Claude 주의사항
+
+- **운영 데이터는 절대 업데이트하지 않는다.** 운영 DynamoDB(`TB_CRYPTO_DATA`, `TB_MACRO_DATA`, `TB_AI_INSIGHT`)는 읽기만 한다.
+  과거 행 수정·백필·재계산은 개발 테이블(`_DEV`)에서만 한다. 운영에는 운영 Lambda가 매일 새 날짜를 쓰는 것만 허용.
 
 (사용자가 발견한 실수 항목 추가)
 

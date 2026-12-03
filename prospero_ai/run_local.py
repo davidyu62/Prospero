@@ -161,16 +161,20 @@ def main():
                 print(f"   {indicator}: {explanation}")
             print()
 
-        # 6. DynamoDB 저장 (선택사항)
+        # 6. DynamoDB 저장 (선택사항) — 로컬에서는 개발 테이블(_DEV)에만 저장. 운영 데이터는 절대 업데이트하지 않는다
         print("\n💾 Step 6: DynamoDB 저장 (선택사항)")
         print("-" * 60)
-        save_choice = input("결과를 DynamoDB에 저장하시겠습니까? (y/n): ").strip().lower()
-        if save_choice == 'y':
-            writer = ResultWriter()
-            writer.write_analysis(test_date, analysis_result)
-            print("✅ DynamoDB 저장 완료")
+        writer = ResultWriter()
+        if not writer.table_name.endswith("_DEV"):
+            print(f"⛔ 저장 대상이 운영 테이블({writer.table_name})이라 저장하지 않습니다. "
+                  f"개발 테이블에 저장하려면 DYNAMODB_AI_TABLE=TB_AI_INSIGHT_DEV 로 실행하세요.")
         else:
-            print("⏭️  저장을 건너뜁니다.")
+            save_choice = input(f"결과를 {writer.table_name}에 저장하시겠습니까? (y/n): ").strip().lower()
+            if save_choice == 'y':
+                writer.write_analysis(test_date, analysis_result)
+                print("✅ DynamoDB 저장 완료")
+            else:
+                print("⏭️  저장을 건너뜁니다.")
 
         # 7. 전체 결과 JSON 출력
         print("\n" + "="*60)

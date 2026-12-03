@@ -1,5 +1,8 @@
 # 개발 환경 (운영 DB 유지)
 
+> **원칙: 운영 데이터는 절대 업데이트하지 않는다.** 로컬 도구는 개발 테이블(`_DEV`)에만 쓴다.
+> 운영 테이블에는 운영 Lambda가 매일 새 날짜 데이터를 쓰는 것만 허용된다.
+
 운영 환경은 그대로 두고, 로컬에서만 개발 backend와 개발 DB를 쓰는 구성입니다.
 
 ## 구성
@@ -52,8 +55,7 @@ curl "http://127.0.0.1:8080/api/ai-analysis/date?date=20261202"
 cd prospero_collector
 export FRED_API_KEY=...                    # 매크로 수집 시 필요
 python run_local.py 20261203               # 수집 → 개발 테이블 저장 (기본)
-python run_local.py 20261203 --dry-run     # 수집만
-python run_local.py 20261203 --target prod # 운영 저장 (주의)
+python run_local.py 20261203 --dry-run     # 수집만 (운영 저장 옵션 없음)
 ```
 
 ## 5. AI 분석 / CPI 백필을 개발 DB로
@@ -73,3 +75,6 @@ DYNAMODB_MACRO_TABLE=TB_MACRO_DATA_DEV python backfill_cpi_yoy.py --apply
 
 주의: `prospero_ai/.env`에 `DYNAMODB_*_TABLE`이 운영 값으로 있으면 python-dotenv는 기존 환경변수를
 덮어쓰지 않으므로, 위처럼 명령 앞에 지정한 값이 우선한다.
+
+운영 쓰기 차단: AI `run_local.py`는 저장 대상이 `_DEV`가 아니면 저장하지 않고, `backfill_cpi_yoy.py`·`recompute_recent.py`·
+수집기 `run_local.py`는 개발 테이블 외에는 쓰지 않는다. 운영 과거 행의 CPI 전년비는 채우지 않으며, 수집기 배포 이후 새 날짜부터 쌓인다.

@@ -1,8 +1,11 @@
 """
-TB_MACRO_DATA 과거 행에 cpiYoY(CPI 전년비 상승률, %)를 채우는 1회성 스크립트.
+[개발 DB 전용] TB_MACRO_DATA_DEV 과거 행에 cpiYoY(CPI 전년비 상승률, %)를 채우는 스크립트.
 
 수집기 v3.1부터 cpiYoY를 매일 저장하지만, 그 이전 행에는 값이 없다.
-앱 CPI 그래프와 점수 재계산(백테스트)을 위해 과거 값을 채운다.
+개발 환경의 앱 CPI 그래프·백테스트를 위해 과거 값을 채운다.
+
+운영 데이터는 절대 업데이트하지 않는다: 쓰기 대상은 이름이 '_DEV'로 끝나는 테이블만 허용한다.
+(운영은 수집기 배포 이후 새 날짜부터 cpiYoY가 쌓인다)
 
 발표 지연 반영:
   CPI는 다음 달 중순에 발표된다. 미래 데이터를 쓰지 않도록
@@ -64,7 +67,9 @@ def main():
     if not api_key:
         raise SystemExit("FRED_API_KEY 환경변수가 필요합니다.")
 
-    table_name = os.environ.get("DYNAMODB_MACRO_TABLE", "TB_MACRO_DATA")
+    table_name = os.environ.get("DYNAMODB_MACRO_TABLE", "TB_MACRO_DATA_DEV")
+    if args.apply and not table_name.endswith("_DEV"):
+        raise SystemExit(f"[중단] 운영 테이블에는 쓰지 않습니다: {table_name} (개발 테이블 TB_MACRO_DATA_DEV만 허용)")
     client = boto3.client("dynamodb", region_name=REGION)
     key_names = [k["AttributeName"] for k in client.describe_table(TableName=table_name)["Table"]["KeySchema"]]
 

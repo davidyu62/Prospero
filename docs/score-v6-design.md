@@ -1,6 +1,6 @@
 # 투자 점수 v6 설계안 (사이클 위치 중심)
 
-- 작성: 2026-12-03 / 상태: **확정·구현 완료 (기본값 v5 유지, 3월 릴리즈에 v6 전환)** — 6장 결정: 모두 추천안
+- 작성: 2026-12-03 / 상태: **확정·구현 완료 (기본값 v5 유지, 3월 릴리즈에 v6 전환)** — 6장 결정: 1~4 추천안, 5는 **재계산 안 함** (2026-12-04, 운영 데이터는 절대 업데이트하지 않음)
 - 재현: [prospero_ai/backtest/README.md](../prospero_ai/backtest/README.md)
 
 ## 1. 목표
@@ -147,7 +147,8 @@ v5 값은 장기 백테스트 재계산(롱숏·OI 고정)이라 운영 기록�
 
 ### 5.3 전환
 - 개발 DB에서 먼저 실행 → 앱 Debug로 확인.
-- 앱 7일 점수 추이 그래프의 단절을 막기 위해 전환 시 최근 30일 `total_score`/`signal_*`만 v6로 재계산 (설명 텍스트는 유지). 개발 DB에서 리허설 후 운영 적용.
+- **운영 과거 점수는 재계산하지 않는다** (운영 데이터는 절대 업데이트하지 않음). 전환 다음 날부터 새 날짜만 v6.
+- 그래서 앱 7일 점수 추이는 전환일에 v5(약 50) → v6(약 80)로 끊겨 보인다 → 앱 내 '점수 공식 변경' 안내와 업데이트 노트로 설명.
 - 새 앱(3월 릴리즈): 점수 구성(사이클·심리·가격·매크로) 표시 + "이 점수대 과거 성과"(4.2 표, 로드맵 t035).
 
 ## 6. 결정 필요
@@ -156,7 +157,7 @@ v5 값은 장기 백테스트 재계산(롱숏·OI 고정)이라 운영 기록�
 2. **매크로 비중**: ±5 유지(추천, 검증상 불안정) / 더 키움 / 제외
 3. **신호 기준**: 현재 75/58/38/22 유지(추천, 앱 변경 불필요) / 80/60/40/20 (앱 색 구간 변경 필요)
 4. **운영 전환 시점**: 3월 릴리즈와 함께(추천) / 서버만 먼저 (1.1 앱 호환은 됨, 점수가 크게 바뀜: 오늘 51.6 Hold → 83 Strong Buy)
-5. **최근 30일 점수 재계산** 여부
+5. **최근 30일 점수 재계산** 여부 → **안 함 (확정)**. 과거 기록은 사용자가 본 그대로 남긴다
 
 ## 7. 구현 (2026-12-03)
 
@@ -166,7 +167,7 @@ v5 값은 장기 백테스트 재계산(롱숏·OI 고정)이라 운영 기록�
 | `prospero_ai/score_analyzer.py` | `cycle_data`가 있으면 총점·신호·신뢰도를 v6로, v5 총점은 `legacy_total_score`로 보관. v6 전용 프롬프트 머리말 |
 | `prospero_ai/result_writer.py` | `formula_version`, `legacy_total_score`, `cycle_score`, 요소 점수 4개, `cycle_metrics`(JSON) 저장 |
 | `prospero_ai/lambda_function.py`, `run_local.py` | `SCORE_FORMULA` 환경변수로 공식 선택 (기본 v5). v6 외부 조회 실패 시 v5로 계산하고 `v5-fallback` 표시 |
-| `prospero_ai/recompute_recent.py` | 최근 N일 v6 재계산 (점수 + LLM 리포트). 기본 개발 테이블, 운영은 `--target prod` |
+| `prospero_ai/recompute_recent.py` | **개발 DB 전용** 최근 N일 v6 재계산 (점수 + LLM 리포트). 운영 옵션 없음 |
 | `prospero_backend/dynamodb_reader.py` | AI 응답에 v6 필드 추가 (옵셔널) |
 | 앱 `AIView.swift` `AIScoreBreakdownCard` | v6 데이터일 때만 '점수 구성' 카드 (가치·심리·가격 위치 + 매크로 보정) |
 
@@ -188,5 +189,5 @@ python recompute_recent.py --days 30 --apply                         # 개발 �
 1. 백엔드 Lambda 배포 (v6 필드 전달)
 2. AI Lambda 배포 후 환경변수 `SCORE_FORMULA=v6` 설정 (또는 `cycle_score.DEFAULT_FORMULA`를 "v6"로 바꿔 배포)
 3. 다음 날 실행 결과가 `formula_version`=v6인지 확인 (`v5-fallback`이면 CoinMetrics·alternative.me 접근 확인)
-4. `python recompute_recent.py --days 30 --apply --target prod` (LLM 30회 호출)
-5. 앱 3월 릴리즈 (점수 구성 카드)
+4. 운영 과거 점수는 재계산하지 않음. 전환일 앞뒤로 7일 추이가 끊기는 것을 앱 안내·업데이트 노트로 설명
+5. 앱 3월 릴리즈 (점수 구성 카드 + 점수 공식 변경 안내)
