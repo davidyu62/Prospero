@@ -1,0 +1,4 @@
+# Lambda 배포 전용 의존성 (deploy.sh가 사용)
+# - boto3는 Lambda Python 런타임에 내장되어 있으므로 제외
+# - python-dotenv는 lambda_function.py에서 선택적 import라 제외
+requests>=2.31.0
