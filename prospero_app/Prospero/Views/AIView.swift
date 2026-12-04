@@ -5,6 +5,7 @@
 //  AI 데이터 분석 화면 (Crypto + Macro 데이터 기반 투자 점수 분석)
 
 import SwiftUI
+import StoreKit
 
 /// AI 탭도 탭 전환 시 뷰가 재생성되므로, 마지막 조회 결과를 세션 캐시에 보관해
 /// 재진입 시 스피너 없이 즉시 복원한다(Macro 탭과 동일한 패턴).
@@ -28,6 +29,8 @@ struct AIView: View {
     @State private var availableDates: [String] = AIDashboardCache.availableDates    // 최근 7일 (오래된→최신)
     @State private var analysisCache: [String: AIAnalysisResponse] = AIDashboardCache.analysisByDate  // 날짜별 세션 캐시
     @State private var scoreByDate: [String: Double] = AIDashboardCache.scoreByDate  // 7일 점수 미니바용
+    @State private var reviewChecked = false                                          // 이 화면에서 리뷰 요청 판단을 했는지
+    @Environment(\.requestReview) private var requestReview
 
     private var localization: Localization {
         Localization.shared.language = selectedLanguage
@@ -107,11 +110,25 @@ struct AIView: View {
                         .padding(.top, 36)
                         .padding(.bottom, 10)
                     AICrossIndicatorAnalysisCard(analysis: analysis)
+
+                    // 투자 유의사항 (면책 고지)
+                    InvestmentDisclaimerNote()
+                        .padding(.top, 28)
                 }
             }
             .padding(.bottom, 28) // 마지막 표면과 탭바 사이 여백
         }
         .scrollIndicators(.hidden)
+        // 인앱 리뷰: 브리핑을 본 뒤 3초 후, 서로 다른 3일 이상 본 사용자에게 버전당 한 번
+        .task(id: analysis != nil) {
+            guard analysis != nil, !reviewChecked else { return }
+            reviewChecked = true
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, analysis != nil else { return }
+            if ReviewRequestManager.recordAIViewAndShouldRequest() {
+                requestReview()
+            }
+        }
         .background(theme.appBackground.ignoresSafeArea())
         .task {
             // 날짜 목록(캐시 없을 때만 계산)

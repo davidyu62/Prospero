@@ -13,6 +13,18 @@ struct SettingsView: View {
     @AppStorage("selectedLanguage") private var selectedLanguage: String = "ENG"
     @State private var showLanguageSelection = false
     @State private var showThemeSelection = false
+    @State private var showDisclaimer = false
+    @Environment(\.openURL) private var openURL
+
+    // 공개 웹 페이지 (App Store Connect 등록 URL과 동일)
+    private let privacyPolicyURL = URL(string: "https://davidyu62.github.io/privacy-policy.html")!
+    private let siteURL = URL(string: "https://davidyu62.github.io/")!
+
+    private var appVersion: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "-"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "-"
+        return "\(v) (\(b))"
+    }
     
     private var localization: Localization {
         Localization.shared.language = selectedLanguage
@@ -52,6 +64,29 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 22)
                     .padding(.top, 12)
+
+                // 정보: 투자 유의사항, 개인정보처리방침, 이용약관·문의
+                SectionTitle(theme: theme, title: kor ? "정보" : "About")
+                    .padding(.top, 28)
+                    .padding(.bottom, 10)
+
+                SettingsSection(theme: theme) {
+                    SettingsRow(theme: theme, icon: "exclamationmark.shield", title: kor ? "투자 유의사항" : "Investment disclaimer") {
+                        showDisclaimer = true
+                    }
+                    SettingsRow(theme: theme, icon: "hand.raised", title: kor ? "개인정보처리방침" : "Privacy policy") {
+                        openURL(privacyPolicyURL)
+                    }
+                    SettingsRow(theme: theme, icon: "doc.text", title: kor ? "이용약관 · 문의" : "Terms & contact") {
+                        openURL(siteURL)
+                    }
+                }
+
+                Text((kor ? "버전 " : "Version ") + appVersion)
+                    .font(PFont.caption)
+                    .foregroundColor(theme.tertiaryText)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 12)
                     .padding(.bottom, 28)
             }
         }
@@ -63,6 +98,10 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showThemeSelection) {
             ThemeSelectionView(theme: theme)
+        }
+        .sheet(isPresented: $showDisclaimer) {
+            InvestmentDisclaimerSheet()
+                .environmentObject(theme)
         }
     }
 }
